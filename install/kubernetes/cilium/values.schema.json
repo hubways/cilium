@@ -2248,6 +2248,23 @@
             "disablePrefixDelegation": {
               "type": "boolean"
             },
+            "enaExpress": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "enum": [
+                    "disabled",
+                    "enabled",
+                    "inherit"
+                  ]
+                }
+              ]
+            },
+            "enaExpressUDP": {
+              "type": "boolean"
+            },
             "excludeInterfaceTags": {
               "items": {},
               "type": "array"
@@ -4950,8 +4967,31 @@
     },
     "monitor": {
       "properties": {
+        "aggregation": {
+          "type": "string"
+        },
+        "aggregationFlags": {
+          "type": "string"
+        },
+        "aggregationInterval": {
+          "type": "string"
+        },
         "enabled": {
           "type": "boolean"
+        },
+        "netdevTracing": {
+          "type": "boolean"
+        },
+        "sidecar": {
+          "type": "boolean"
+        },
+        "traceIPOption": {
+          "minimum": 0,
+          "maximum": 255,
+          "type": [
+            "null",
+            "integer"
+          ]
         }
       },
       "type": "object"

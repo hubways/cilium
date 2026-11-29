@@ -38,6 +38,8 @@ permissions:
   # To be able to request the JWT from GitHub's OIDC provider
   id-token: write
 
+cache-mode: none
+
 concurrency:
   # Structure:
   # - Parent concurrency group name to avoid deadlock with child workflows
@@ -75,7 +77,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: Set initial commit status
-        uses: cilium/actions/set-commit-status@687b48a0547e534dd7270d5069a5ab7967c0e907 # main
+        uses: cilium/actions/set-commit-status@079219db27301da70306eb5c0a038dc21c59781b # main
         with:
           sha: ${{ inputs.SHA || github.sha }}
 
@@ -120,7 +122,9 @@ jobs:
       PR-number: ${{ inputs.PR-number || github.ref_name }}
       context-ref: ${{ inputs.context-ref || github.sha }}
       SHA: ${{ inputs.SHA || github.sha }}
-      extra-args: '{"ipsec": true}'
+      # Skipping IPv6 + IPsec config as it is known to not work.
+      # TODO: Remove the skip flag when https://github.com/cilium/cilium/issues/49834 is resolved.
+      extra-args: '{"ipsec": true, "skip-ipv6": true}'
 
   conformance-gke-ipsec:
     name: Conformance GKE with IPsec

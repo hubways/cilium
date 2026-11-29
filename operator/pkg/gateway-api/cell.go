@@ -27,6 +27,7 @@ import (
 	operatorOption "github.com/cilium/cilium/operator/option"
 	"github.com/cilium/cilium/operator/pkg/ciliumenvoyconfig"
 	"github.com/cilium/cilium/operator/pkg/gateway-api/helpers"
+	"github.com/cilium/cilium/operator/pkg/gateway-api/resource"
 	"github.com/cilium/cilium/operator/pkg/model/translation"
 	gatewayApiTranslation "github.com/cilium/cilium/operator/pkg/model/translation/gateway-api"
 	"github.com/cilium/cilium/operator/pkg/secretsync"
@@ -63,6 +64,8 @@ var Cell = cell.Module(
 		GatewayAPIInferenceExtensionEnabled:    false,
 	}),
 
+	// Expose the effective state.
+	cell.Provide(newGatewayAPIStatus),
 	// Private provider for preconditions - consumed by both initGatewayAPIController
 	// and registerSecretSync to ensure consistent behavior
 	cell.ProvidePrivate(newGatewayAPIPreconditions),
@@ -80,6 +83,15 @@ type gatewayAPIPreconditions struct {
 	Enabled bool
 	// InstalledOptionalKinds contains the GVKs of installed Gateway API CRDs
 	InstalledOptionalKinds []schema.GroupVersionKind
+}
+
+// GatewayAPIStatus reports whether the Gateway API prerequisites are satisfied.
+type GatewayAPIStatus struct {
+	Enabled bool
+}
+
+func newGatewayAPIStatus(preconditions *gatewayAPIPreconditions) GatewayAPIStatus {
+	return GatewayAPIStatus{Enabled: preconditions.Enabled}
 }
 
 // preconditionParams contains dependencies for checking Gateway API preconditions.
@@ -233,6 +245,9 @@ type gatewayAPIParams struct {
 
 	// Preconditions is injected from private provider
 	Preconditions *gatewayAPIPreconditions
+
+	TranslationExtensions []TranslationExtension `group:"gateway-api-translation-extensions"`
+	AdditionalResources   []resource.Resource    `group:"gateway-api-resources"`
 }
 
 func initGatewayAPIController(params gatewayAPIParams) error {
@@ -304,6 +319,8 @@ func initGatewayAPIController(params gatewayAPIParams) error {
 		cfg.HostNetworkConfig.Enabled,
 		nodeLabelSelector,
 		params.GatewayApiConfig.GatewayAPIInferenceExtensionEnabled,
+		params.TranslationExtensions,
+		params.AdditionalResources,
 	); err != nil {
 		return fmt.Errorf("failed to create gateway controller: %w", err)
 	}
@@ -464,12 +481,19 @@ func registerReconcilers(
 	hostNetworkEnabled bool,
 	hostNetworkLabel v1.LabelSelector,
 	inferenceExtensionEnabled bool,
+	translationExtensions []TranslationExtension,
+	additionalResources []resource.Resource,
 ) error {
+	translationExtensions, err := orderTranslationExtensions(translationExtensions)
+	if err != nil {
+		return fmt.Errorf("failed to configure Gateway translation extensions: %w", err)
+	}
+
 	requiredReconcilers := []interface {
 		SetupWithManager(mgr ctrlRuntime.Manager) error
 	}{
 		newGatewayClassReconciler(mgr, logger, controllerName),
-		newGatewayReconciler(mgr, translator, logger, controllerName, hostNetworkEnabled, hostNetworkLabel, inferenceExtensionEnabled),
+		newGatewayReconciler(mgr, translator, logger, controllerName, hostNetworkEnabled, hostNetworkLabel, inferenceExtensionEnabled, translationExtensions, additionalResources),
 		newGammaReconciler(mgr, translator, logger, controllerName),
 		newGatewayClassConfigReconciler(mgr, logger),
 		newEndpointSliceReconciler(mgr, logger),
@@ -479,6 +503,15 @@ func registerReconcilers(
 		if err := r.SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("failed to setup reconciler: %w", err)
 		}
+	}
+
+	// Unlike the other optional CRDs, InferencePool is gated by an explicit flag.
+	// Warn user if it is enabled but the CRD is missing
+	if inferenceExtensionEnabled && !slices.ContainsFunc(installedOptionalCRDs, func(gvk schema.GroupVersionKind) bool {
+		return gvk.Kind == helpers.InferencePoolKind
+	}) {
+		logger.Error("Gateway API Inference Extension is enabled but the InferencePool CRD is not installed, InferencePool support is disabled. Please refer to the docs for installation instructions",
+			logfields.OptionalGVK, helpers.GatewayIEV1GVK(helpers.InferencePoolKind))
 	}
 
 	// To add a new optionalKind, remember you also need to add the GVK into
@@ -505,7 +538,11 @@ func registerReconcilers(
 			logger.Info("ServiceImport CRD is installed, ServiceImport support is enabled")
 		case helpers.InferencePoolKind:
 			// inform the user that inference pool are  being used
-			logger.Info("InferencePool CRD is installed and Gateway API Inference Extension is enabled, Inference Pool is enabled")
+			if inferenceExtensionEnabled {
+				logger.Info("InferencePool CRD is installed and Gateway API Inference Extension is enabled, Inference Pool is enabled")
+			} else {
+				logger.Error("InferencePool CRDs are installed but not enabled. Please refer to the docs for installation instructions")
+			}
 		default:
 			panic(fmt.Sprintf("No reconciler available for GVK %s", gvk))
 		}

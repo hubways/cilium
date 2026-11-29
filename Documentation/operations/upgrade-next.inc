@@ -27,6 +27,9 @@ notes carefully below to understand what to do during upgrade.
   traffic until the Service exists and, if selector-less, has backends. If you
   have rules like this, ensure the referenced Services exist and have backends
   before upgrading.
+* Cilium doesn't emit packet traces from native devices anymore, to reduce the
+  CPU consumption. If you need these traces, you can restore them with the
+  ``--trace-netdev`` flag or the ``monitor.netdevTracing`` Helm value.
 * Support for the Kubernetes :ref:`ClusterNetworkPolicy` is now enabled by
   default. The Cilium Operator installs the ``ClusterNetworkPolicy`` CRD, and
   the Cilium Agent waits for it before starting. If you set
@@ -39,6 +42,14 @@ notes carefully below to understand what to do during upgrade.
   :ref:`kernel requirements <admin_kernel_version>`. Previously, the agent could
   start on such kernels but failed to load some BPF programs. Ensure all nodes
   run a kernel with BTF before upgrading.
+* ``CiliumPodIPPool`` objects that set ``spec.ipv4.pool`` or ``spec.ipv6.pool``
+  must now have one ``pool`` entry for each CIDR in ``cidrs``. For example, if
+  ``cidrs`` lists ``10.0.0.0/24`` and ``10.0.1.0/24``, ``pool`` must list both.
+  Leave ``pool`` empty if you do not need per-CIDR settings. The API server also
+  rejects CIDRs with host bits set, such as ``10.0.0.1/24`` (use
+  ``10.0.0.0/24`` instead), duplicate ``cidrs`` entries, and IPv6 CIDRs with
+  uppercase letters. Existing objects that break these rules are rejected the
+  next time you edit them, so fix them before you change them.
 
 Informational Notes
 ~~~~~~~~~~~~~~~~~~~
@@ -73,6 +84,10 @@ New Options
 
 The following options have been introduced in this version of Cilium:
 
+* Packet monitoring, including monitor aggregation, can now be configured with
+  the following Helm values: ``monitor.sidecar``, ``monitor.aggregation``,
+  ``monitor.aggregationInterval``, ``monitor.aggregationFlags``, and
+  ``monitor.traceIPOption``.
 * The Prometheus container port names can now be configured via the Helm values
   ``prometheus.portName``, ``operator.prometheus.portName``,
   ``envoy.prometheus.portName``, ``hubble.metrics.portName``,
@@ -93,6 +108,9 @@ The following options have been introduced in this version of Cilium:
   value ``ipam.operator.excessIPReleaseDelay``) now also applies to Alibaba
   Cloud when release is enabled with ``--ipam-release-excess-ips``;
   ``--alibaba-cloud-release-excess-ips`` keeps releasing without a delay.
+* The ``--trace-netdev`` flag (Helm value ``monitor.netdevTracing``) enables packet
+  traces from native devices. Cilium disables packet tracing on native devices
+  by default.
 * The ``k8sClusterNetworkPolicy.installCRDs`` Helm value (operator flag
   ``--k8s-cluster-network-policy-install-crds``) controls whether the Cilium
   Operator installs and manages the Kubernetes ``ClusterNetworkPolicy`` CRD. It
@@ -159,6 +177,21 @@ you may need to take action to migrate to an alternative.
   be removed in v1.22. ``eni.awsReleaseExcessIPs`` now renders
   ``ipam-release-excess-ips``, so upgrade the chart and the operator image
   together.
+
+* The ``monitor.enabled`` Helm value is deprecated in favor of
+  ``monitor.sidecar``.
+
+* The ``bpf.monitorAggregation`` Helm value is deprecated in favor of
+  ``monitor.aggregation``.
+
+* The ``bpf.monitorInterval`` Helm value is deprecated in favor of
+  ``monitor.aggregationInterval``.
+
+* The ``bpf.monitorFlags`` Helm value is deprecated in favor of
+  ``monitor.aggregationFlags``.
+
+* The ``bpf.monitorTraceIPOption`` Helm value is deprecated in favor of
+  ``monitor.traceIPOption``.
 
 Removed Options
 ###############

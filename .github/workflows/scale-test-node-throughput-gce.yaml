@@ -15,6 +15,8 @@ permissions:
   # To be able to request the JWT from GitHub's OIDC provider
   id-token: write
 
+cache-mode: write
+
 concurrency:
   # Structure:
   # - Workflow name
@@ -41,7 +43,7 @@ env:
   cluster_name: ${{ github.run_id }}-${{ github.run_attempt }}
   GCP_PERF_RESULTS_BUCKET: gs://cilium-scale-results
   # renovate: datasource=docker depName=google/cloud-sdk
-  gcloud_version: 593.0.0
+  gcloud_version: 594.0.1
 
 jobs:
   install-and-scaletest:
@@ -104,7 +106,7 @@ jobs:
           done
 
       - name: Install Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # renovate: datasource=golang-version depName=go
           go-version: 1.27.4

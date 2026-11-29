@@ -19,11 +19,14 @@ import (
 	"github.com/cilium/cilium/operator/pkg/gateway-api/helpers"
 )
 
+var _ Input = (*UDPRouteInput)(nil)
+
 // UDPRouteInput is used to implement the Input interface for UDPRoute.
 type UDPRouteInput struct {
 	Ctx            context.Context
 	Logger         *slog.Logger
 	Client         client.Client
+	ResourceConfig helpers.ResourceConfig
 	Grants         []gatewayv1.ReferenceGrant
 	UDPRoute       *gatewayv1.UDPRoute
 	ControllerName string
@@ -43,7 +46,7 @@ func (u *UDPRouteInput) SetParentCondition(ref gatewayv1.ParentReference, condit
 func (u *UDPRouteInput) mergeStatusConditions(parentRef gatewayv1.ParentReference, updates []metav1.Condition) {
 	index := -1
 	for i, parent := range u.UDPRoute.Status.RouteStatus.Parents {
-		if reflect.DeepEqual(parent.ParentRef, parentRef) {
+		if string(parent.ControllerName) == u.ControllerName && reflect.DeepEqual(parent.ParentRef, parentRef) {
 			index = i
 			break
 		}
@@ -81,6 +84,10 @@ func (u *UDPRouteInput) GetRules() []GenericRule {
 
 func (u *UDPRouteInput) GetClient() client.Client {
 	return u.Client
+}
+
+func (u *UDPRouteInput) GetResourceConfig() helpers.ResourceConfig {
+	return u.ResourceConfig
 }
 
 func (u *UDPRouteInput) GetContext() context.Context {

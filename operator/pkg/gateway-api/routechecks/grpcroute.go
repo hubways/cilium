@@ -29,6 +29,7 @@ type GRPCRouteInput struct {
 	Ctx            context.Context
 	Logger         *slog.Logger
 	Client         client.Client
+	ResourceConfig helpers.ResourceConfig
 	Grants         []gatewayv1.ReferenceGrant
 	GRPCRoute      *gatewayv1.GRPCRoute
 	ControllerName string
@@ -80,6 +81,10 @@ func (g *GRPCRouteInput) GetNamespace() string {
 
 func (g *GRPCRouteInput) GetClient() client.Client {
 	return g.Client
+}
+
+func (g *GRPCRouteInput) GetResourceConfig() helpers.ResourceConfig {
+	return g.ResourceConfig
 }
 
 func (g *GRPCRouteInput) GetContext() context.Context {
@@ -163,7 +168,7 @@ func (g *GRPCRouteInput) GetValidProtocols() []gatewayv1.ProtocolType {
 func (g *GRPCRouteInput) mergeStatusConditions(parentRef gatewayv1.ParentReference, updates []metav1.Condition) {
 	index := -1
 	for i, parent := range g.GRPCRoute.Status.RouteStatus.Parents {
-		if reflect.DeepEqual(parent.ParentRef, parentRef) {
+		if string(parent.ControllerName) == g.ControllerName && reflect.DeepEqual(parent.ParentRef, parentRef) {
 			index = i
 			break
 		}

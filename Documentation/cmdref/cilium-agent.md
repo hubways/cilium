@@ -206,6 +206,8 @@ cilium-agent [flags]
       --endpoint-regen-interval duration                                     Periodically recalculate and re-apply endpoint configuration. Set to 0 to disable (default 2m0s)
       --eni-delete-on-termination[=true|false]                               Whether the ENI should be deleted when the associated instance is terminated at the node level (default true)
       --eni-disable-prefix-delegation[=true|false]                           Whether ENI prefix delegation should be disabled on this node at the node level
+      --eni-ena-express string                                               Whether ENIs attached to the instance use ENA Express (disabled, enabled if the instance type supports it, or inherit from the primary ENI) at the node level (default "disabled")
+      --eni-ena-express-udp[=true|false]                                     Whether UDP traffic uses ENA Express on ENIs attached to the instance when eni-ena-express is enabled at the node level
       --eni-exclude-interface-tags stringToString                            List of tags to use when excluding ENIs for Cilium IP allocation at the node level (default [])
       --eni-first-interface-index int                                        Index of the first ENI to use for IP allocation at the node level
       --eni-security-group-tags stringToString                               List of tags to use when evaluating what AWS security groups to use for the ENI at the node level (default [])
@@ -432,6 +434,7 @@ cilium-agent [flags]
       --tofqdns-preallocate-identities[=true|false]                          Preallocate identities for ToFQDN selectors. This reduces proxied DNS response latency. Disable if you have many ToFQDN selectors. (default true)
       --tofqdns-proxy-port int                                               Global port on which the in-agent DNS proxy should listen. Default 0 is a OS-assigned port.
       --tofqdns-proxy-response-max-delay duration                            The maximum time the DNS proxy holds an allowed DNS response before sending it along. Responses are sent as soon as the datapath is updated with the new IP information. (default 100ms)
+      --trace-netdev[=true|false]                                            Enable tracing for native devices
       --trace-payloadlen int                                                 Length of payload to capture when tracing native packets. (default 128)
       --trace-payloadlen-overlay int                                         Length of payload to capture when tracing overlay packets. (default 192)
       --trace-sock[=true|false]                                              Enable tracing for socket-based LB (default true)

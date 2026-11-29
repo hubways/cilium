@@ -684,13 +684,16 @@ bpf:
   mapDynamicSizeRatio: ~
   # -- Configure the level of aggregation for monitor notifications.
   # Valid options are none, low, medium, maximum.
-  monitorAggregation: medium
+  # Deprecated in favor of monitor.aggregation. To be removed in v1.22.
+  monitorAggregation: ""
   # -- Configure the typical time between monitor notifications for
   # active connections.
-  monitorInterval: "5s"
+  # Deprecated in favor of monitor.aggregationInterval. To be removed in v1.22.
+  monitorInterval: ""
   # -- Configure which TCP flags trigger notifications when seen for the
   # first time in a connection.
-  monitorFlags: "all"
+  # Deprecated in favor of monitor.aggregationFlags. To be removed in v1.22.
+  monitorFlags: ""
   # -- (bool) Allow cluster external access to ClusterIP services.
   # @default -- `false`
   lbExternalClusterIP: false
@@ -739,8 +742,7 @@ bpf:
   # @default -- `[]`
   vlanBypass: ~
   # -- Configure the IP tracing option type.
-  # This option is used to specify the IP option type to use for tracing.
-  # The value must be an integer between 0 and 255.
+  # Deprecated in favor of monitor.traceIPOption. To be removed in v1.22.
   # @schema
   # type: [null, integer]
   # minimum: 0
@@ -758,6 +760,34 @@ bpf:
   # Note netkit is incompatible with TPROXY (`bpf.tproxy`).
   # @default -- `veth`
   datapathMode: veth
+# -- Everything to control the tracking of packets in the datapath, including
+# monitor aggregation.
+monitor:
+  # -- Enable the cilium-monitor sidecar. Deprecated in favor of monitor.sidecar. To be removed in
+  # v1.22.
+  enabled: false
+  # -- Enable the cilium-monitor sidecar.
+  sidecar: false
+  # -- Configure the level of aggregation for monitor notifications.
+  # Valid options are none, low, medium, maximum.
+  aggregation: medium
+  # -- Configure the typical time between monitor notifications for
+  # active connections.
+  aggregationInterval: "5s"
+  # -- Configure which TCP flags trigger notifications when seen for the
+  # first time in a connection.
+  aggregationFlags: "all"
+  # -- Configure the IP tracing option type.
+  # This option is used to specify the IP option type to use for tracing.
+  # The value must be an integer between 0 and 255.
+  # @schema
+  # type: [null, integer]
+  # minimum: 0
+  # maximum: 255
+  # @schema
+  traceIPOption: 0
+  # -- Enables tracing for native devices.
+  netdevTracing: false
 # -- Enable BPF clock source probing for more efficient tick retrieval.
 bpfClockProbe: false
 # -- Clean all eBPF datapath state from the initContainer of the cilium-agent
@@ -1563,6 +1593,18 @@ eni:
     # type: [null, boolean]
     # @schema
     deleteOnTermination: ~
+    # @schema
+    # oneOf:
+    # - type: [null]
+    # - enum: [disabled, enabled, inherit]
+    # @schema
+    # -- ENA Express configuration of ENIs attached by Cilium. `disabled`
+    # doesn't configure ENA Express, `enabled` enables it if the instance type
+    # supports it, and `inherit` uses the ENA Express configuration of the
+    # primary ENI.
+    enaExpress: ~
+    # -- Use ENA Express for UDP traffic when `enaExpress` is `enabled`
+    enaExpressUDP: false
 
 # fragmentTracking enables IPv4 fragment tracking support in the datapath.
 # fragmentTracking: true
@@ -2816,10 +2858,6 @@ ipv6NativeRoutingCIDR: ""
 # per enabled IP family in clusterPoolIPv4PodCIDRList /
 # clusterPoolIPv6PodCIDRList.
 nativeRoutingCIDRFromClusterPool: false
-# -- cilium-monitor sidecar.
-monitor:
-  # -- Enable the cilium-monitor sidecar.
-  enabled: false
 # -- Configure service load balancing
 loadBalancer:
   # -- algorithm is the name of the load balancing algorithm for backend

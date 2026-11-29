@@ -200,6 +200,8 @@ func TestNewLocalNodeConfigNoGoroutineLeak(t *testing.T) {
 			false,
 			fakeconnector.NewVeth(),
 			nil,
+			false,
+			false,
 		)
 		return watches, err
 	}

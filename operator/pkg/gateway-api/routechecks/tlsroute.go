@@ -19,11 +19,14 @@ import (
 	"github.com/cilium/cilium/operator/pkg/gateway-api/helpers"
 )
 
+var _ Input = (*TLSRouteInput)(nil)
+
 // TLSRouteInput is used to implement the Input interface for TLSRoute
 type TLSRouteInput struct {
 	Ctx            context.Context
 	Logger         *slog.Logger
 	Client         client.Client
+	ResourceConfig helpers.ResourceConfig
 	Grants         []gatewayv1.ReferenceGrant
 	TLSRoute       *gatewayv1.TLSRoute
 	ControllerName string
@@ -44,7 +47,7 @@ func (t *TLSRouteInput) SetParentCondition(ref gatewayv1.ParentReference, condit
 func (t *TLSRouteInput) mergeStatusConditions(parentRef gatewayv1.ParentReference, updates []metav1.Condition) {
 	index := -1
 	for i, parent := range t.TLSRoute.Status.RouteStatus.Parents {
-		if reflect.DeepEqual(parent.ParentRef, parentRef) {
+		if string(parent.ControllerName) == t.ControllerName && reflect.DeepEqual(parent.ParentRef, parentRef) {
 			index = i
 			break
 		}
@@ -82,6 +85,10 @@ func (t *TLSRouteInput) GetRules() []GenericRule {
 
 func (t *TLSRouteInput) GetClient() client.Client {
 	return t.Client
+}
+
+func (t *TLSRouteInput) GetResourceConfig() helpers.ResourceConfig {
+	return t.ResourceConfig
 }
 
 func (t *TLSRouteInput) GetContext() context.Context {

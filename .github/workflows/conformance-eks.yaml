@@ -86,6 +86,8 @@ permissions:
   # To be able to request the JWT from GitHub's OIDC provider
   id-token: write
 
+cache-mode: none
+
 concurrency:
   # Structure:
   # - Workflow name
@@ -116,7 +118,7 @@ env:
   test_concurrency: ${{ inputs.test-concurrency || 3 }}
   clusterNamePrefix: ${{ github.repository_owner }}-${{ github.event.repository.name }}-${{ github.run_id }}-${{ inputs.UID }}-${{ github.run_attempt }}
   # renovate: datasource=github-releases depName=eksctl-io/eksctl
-  eksctl_version: v0.231.0
+  eksctl_version: v0.232.0
   # renovate: datasource=github-releases depName=kubernetes/kubernetes
   kubectl_version: v1.37.2
 
@@ -135,7 +137,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: Set initial commit status
-        uses: cilium/actions/set-commit-status@687b48a0547e534dd7270d5069a5ab7967c0e907 # main
+        uses: cilium/actions/set-commit-status@079219db27301da70306eb5c0a038dc21c59781b # main
         with:
           sha: ${{ inputs.SHA || github.sha }}
 
@@ -221,6 +223,14 @@ jobs:
             mv /tmp/result.json.tmp /tmp/result.json
           fi
 
+          # Allow a caller to opt out of the IPv6 leg of the matrix
+          SKIP_IPV6=$(echo "${EXTRA_ARGS}" | sed 's/^""$/{}/' | jq -r '.["skip-ipv6"] // false')
+          if [[ "$SKIP_IPV6" == "true" ]]; then
+            echo "::notice::skip-ipv6 requested - removing IPv6 entries from the matrix"
+            jq '.include |= map(select(.["ip-family"] != "IPv6"))' /tmp/result.json > /tmp/result.json.tmp
+            mv /tmp/result.json.tmp /tmp/result.json
+          fi
+
           # Check if KPR is requested via extra-args
           KPR=$(echo "${EXTRA_ARGS}" | jq -r '.["kpr"] // false')
           if [[ "$KPR" == "true" ]]; then
@@ -239,9 +249,10 @@ jobs:
               mv /tmp/result.json.tmp /tmp/result.json
           fi
 
+          aws eks describe-cluster-versions > /tmp/cluster-versions.json
+          jq -r '.clusterVersions[].clusterVersion' /tmp/cluster-versions.json > /tmp/output
           jq -c '.include[]' /tmp/matrix.json | while read i; do
             VERSION=$(echo $i | jq -r '.version')
-            aws eks describe-cluster-versions | jq -r '.clusterVersions[].clusterVersion' > /tmp/output
             if grep -q -F $VERSION /tmp/output; then
               echo "Version $VERSION is supported"
             else
@@ -290,7 +301,7 @@ jobs:
         # to continue on error since the check is reported at the end of the test.
         if: ${{ github.run_attempt != '1' }}
         continue-on-error: true
-        uses: cilium/actions/set-commit-status@687b48a0547e534dd7270d5069a5ab7967c0e907 # main
+        uses: cilium/actions/set-commit-status@079219db27301da70306eb5c0a038dc21c59781b # main
         with:
           sha: ${{ inputs.SHA || github.sha }}
 
@@ -375,15 +386,18 @@ jobs:
           if [[ "${{ matrix.aws-eni-pd }}" == "true" ]]; then
             CILIUM_INSTALL_DEFAULTS+=" --helm-set eni.awsEnablePrefixDelegation=true"
           fi
+          if [[ "${{ matrix.ip-family }}" == "IPv6" ]]; then
+            CILIUM_INSTALL_DEFAULTS+=" --helm-set ipv4.enabled=false --helm-set ipv6.enabled=true"
+          fi
 
           BPFMASQV4=$(echo "${EXTRA_ARGS}" | jq -r '.["bpf-masq-v4"] // false')
-          if [[ "${BPFMASQV4}" == "true" ]]; then
+          if [[ "${BPFMASQV4}" == "true" && "${{ matrix.ip-family }}" != "IPv6" ]]; then
             CILIUM_INSTALL_DEFAULTS+=" --helm-set bpf.masquerade=true \
               --helm-set enableIPv4Masquerade=true"
           fi
 
           ADV_FEAT=$(echo "${EXTRA_ARGS}" | jq -r '.["advanced-features"] // false')
-          if [[ "$ADV_FEAT" == "true" ]]; then
+          if [[ "$ADV_FEAT" == "true" && "${{ matrix.ip-family }}" != "IPv6" ]]; then
             CILIUM_INSTALL_DEFAULTS+=" --helm-set localRedirectPolicies.enabled=true \
               --helm-set egressGateway.enabled=true"
           fi
@@ -448,6 +462,7 @@ jobs:
           owner: "${{ steps.vars.outputs.owner }}"
           version: ${{ matrix.version }}
           addons: "coredns kube-proxy"
+          ip_family: ${{ matrix.ip-family }}
 
       - name: Generate cilium-cli kubeconfig
         id: gen-kubeconfig
@@ -517,12 +532,28 @@ jobs:
           echo "ipv4_native_cidr=$NATIVE_CIDR" >> $GITHUB_OUTPUT
           echo "Native routing CIDR: $NATIVE_CIDR"
 
+          if [[ "${{ matrix.ip-family }}" == "IPv6" ]]; then
+            NATIVE_CIDR6=$(aws ec2 describe-subnets --region ${{ matrix.region }} \
+              --filters Name=availability-zone,Values=${{ steps.vars.outputs.eks_zone_1 }} \
+                  Name=tag:alpha.eksctl.io/cluster-name,Values=${{ steps.setup-cluster.outputs.cluster_name }} \
+                  Name=map-public-ip-on-launch,Values=false \
+              --query 'Subnets[*].Ipv6CidrBlockAssociationSet[].Ipv6CidrBlock' --output text)
+            if [ "$(echo "$NATIVE_CIDR6" | wc -w)" -ne 1 ]; then
+              echo "::error::IPv6 native routing CIDR lookup returned '$NATIVE_CIDR6' (expected exactly one CIDR)"
+              exit 1
+            fi
+            echo "ipv6_native_cidr=$NATIVE_CIDR6" >> $GITHUB_OUTPUT
+            echo "IPv6 native routing CIDR: $NATIVE_CIDR6"
+          fi
+
       - name: Install Cilium
         id: install-cilium
         run: |
+          IPV6_NATIVE_CIDR="${{ steps.native_cidr.outputs.ipv6_native_cidr }}"
           cilium install ${{ steps.vars.outputs.cilium_install_defaults }} \
           --nodes-without-cilium \
-          --set=ipv4NativeRoutingCIDR="${{ steps.native_cidr.outputs.ipv4_native_cidr }}"
+          --set=ipv4NativeRoutingCIDR="${{ steps.native_cidr.outputs.ipv4_native_cidr }}" \
+          ${IPV6_NATIVE_CIDR:+--set=ipv6NativeRoutingCIDR="${IPV6_NATIVE_CIDR}"}
 
       # Wait for Cilium to be ready after install (before creating nodegroups)
       # since the nodegroups creation depends on Cilium being ready.
@@ -537,11 +568,31 @@ jobs:
           nodes_without_cilium: 2
           az_cluster: ${{ steps.vars.outputs.eks_zone_1 }}
           az_external: ${{ steps.vars.outputs.eks_zone_2 }}
+          ip_family: ${{ matrix.ip-family }}
 
       - name: Wait for Cilium to be ready
         run: |
           cilium status --wait --interactive=false --wait-duration=10m
           kubectl get pods -n kube-system
+
+      # The Corefile forwards to /etc/resolv.conf. That file is inherited from
+      # the host and lists an IPv4 nameserver, unreachable from an IPv6 only pod.
+      # Override the pod's copy to target the IPv6 VPC resolver.
+      - name: Configure the coredns nameservers
+        if: ${{ matrix.ip-family == 'IPv6' }}
+        run: |
+          COREDNS_PATCH="
+          spec:
+            template:
+              spec:
+                dnsPolicy: None
+                dnsConfig:
+                  nameservers:
+                  - fd00:ec2::253
+          "
+
+          kubectl patch deployment -n kube-system coredns --patch="$COREDNS_PATCH"
+          kubectl -n kube-system rollout status deploy/coredns --timeout=5m
 
       - name: Add external targets to the cluster
         uses: ./.github/actions/generic-external-targets
@@ -561,7 +612,18 @@ jobs:
             --output text)
           # Supposed to be one subnet and one CIDR with the default setup-eks-nodegroup config.
           CIDRV4=$(echo "$CIDRS" | awk '{print $1}')
-          echo "ipv4_external_cidr=$CIDRV4" >> $GITHUB_OUTPUT
+          if [ "${{ matrix.ip-family }}" != "IPv6" ]; then
+            echo "ipv4_external_cidr=$CIDRV4" >> $GITHUB_OUTPUT
+          fi
+
+          CIDRS6=$(aws ec2 describe-subnets \
+            --subnet-ids $SUBNETS \
+            --query 'Subnets[].Ipv6CidrBlockAssociationSet[].Ipv6CidrBlock' \
+            --output text)
+          CIDRV6=$(echo "$CIDRS6" | awk '{print $1}')
+          if [ "${{ matrix.ip-family }}" = "IPv6" ]; then
+            echo "ipv6_external_cidr=$CIDRV6" >> $GITHUB_OUTPUT
+          fi
 
       - name: Get connectivity test flags
         id: e2e_config
@@ -572,6 +634,10 @@ jobs:
           external-cidr: ${{ steps.external_cidr.outputs.ipv4_external_cidr }}
           external-ip: ${{ steps.external_targets.outputs.ipv4_external_target }}
           external-other-ip: ${{ steps.external_targets.outputs.ipv4_other_external_target }}
+          external-cidrv6: ${{ steps.external_cidr.outputs.ipv6_external_cidr }}
+          external-ipv6: ${{ steps.external_targets.outputs.ipv6_external_target }}
+          external-other-ipv6: ${{ steps.external_targets.outputs.ipv6_other_external_target }}
+          external-target-ipv6-capable: ${{ steps.external_targets.outputs.ipv6_external_target != '' }}
           external-target-ca-namespace: external-target-secrets
           external-target-ca-name: custom-ca
           external-target-fake-dns: true
@@ -591,9 +657,6 @@ jobs:
           #     reply egresses a secondary ENI while carrying the primary ENI's
           #     source IP, so the VPC source/destination check drops it and the
           #     client times out (curl 28). Issue 47391.
-          #   egress-gateway-excluded-cidrs: excluded-CIDR traffic is correctly
-          #     masqueraded to the owning secondary ENI's primary IP, but the
-          #     test asserts the node HostIP. Issue 47530.
           #
           # They are removed from the gating run below and re-run together in a
           # single tolerated step, so they keep running and collecting artifacts
@@ -602,7 +665,6 @@ jobs:
           # quarantine another test add it to this list; to re-arm one, drop it.
           QUARANTINED_TESTS=(
             north-south-loadbalancing-with-l7-ingress-policy
-            egress-gateway-excluded-cidrs
           )
 
           QUARANTINED=""

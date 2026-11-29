@@ -307,6 +307,7 @@
 /.nvim @cilium/contributing
 /.vscode @cilium/contributing
 /api/ @cilium/api
+/api/v1/.clang-format @cilium/contributing @cilium/sig-hubble-api
 /api/v1/Makefile @cilium/sig-hubble-api
 /api/v1/Makefile.protoc @cilium/sig-hubble-api
 /api/v1/flow/ @cilium/sig-hubble-api
@@ -351,6 +352,7 @@ Makefile* @cilium/build
 /bpf/tests/lib/metrics.h @cilium/sig-datapath @cilium/metrics
 /bpf/tests/lib/policy.h @cilium/sig-datapath @cilium/sig-policy
 /bpf/tests/drop_notify_test.c @cilium/datapath-monitor
+/bpf/tests/*egressgw* @cilium/sig-datapath @cilium/egress-gateway
 /bpf/tests/ip_options_trace_id.c @cilium/datapath-monitor
 /bpf/tests/network_policy.c @cilium/sig-datapath @cilium/sig-policy
 /bugtool/ @cilium/cli
@@ -407,7 +409,7 @@ Makefile* @cilium/build
 /cilium-cli/connectivity/tests/from-cidr.go @cilium/sig-policy
 /cilium-cli/connectivity/tests/health.go @cilium/sig-agent
 /cilium-cli/connectivity/tests/host.go @cilium/sig-agent
-/cilium-cli/connectivity/tests/ipsec_xfrm.go @cilium/ipsec
+/cilium-cli/connectivity/tests/ipsec* @cilium/ipsec
 /cilium-cli/connectivity/tests/lrp.go @cilium/sig-lb
 /cilium-cli/connectivity/tests/pod.go @cilium/sig-agent
 /cilium-cli/connectivity/tests/service.go @cilium/sig-lb

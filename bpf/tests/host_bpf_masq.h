@@ -536,6 +536,129 @@ int host_bpf_masq_v6_4_icmp_echo_check(const struct __ctx_buff *ctx)
 	test_finish();
 }
 
+static __always_inline int no_snat_ep_check_v4(const struct __ctx_buff *ctx)
+{
+	void *data, *data_end;
+	__u32 *status_code;
+
+	test_init();
+
+	endpoint_v4_del_entry(v4_pod_one);
+
+	data = (void *)(long)ctx_data(ctx);
+	data_end = (void *)(long)ctx->data_end;
+	if (data + sizeof(__u32) > data_end)
+		test_fatal("status code out of bounds");
+	status_code = data;
+	assert(*status_code == CTX_ACT_OK);
+
+	/* traverse data to find the packet */
+	data += sizeof(__u32);
+	if (data + sizeof(struct ethhdr) > data_end)
+		test_fatal("ctx doesn't fit ethhdr");
+	data += sizeof(struct ethhdr);
+	if (data + sizeof(struct iphdr) > data_end)
+		test_fatal("ctx doesn't fit iphdr");
+	struct iphdr *ip4 = data;
+	/* source IP should stay the same */
+	assert(ip4->saddr == v4_pod_one);
+	test_finish();
+}
+
+static __always_inline int no_snat_ep_check_v6(const struct __ctx_buff *ctx)
+{
+	void *data, *data_end;
+	__u32 *status_code;
+
+	test_init();
+
+	endpoint_v6_del_entry((union v6addr *)v6_pod_one);
+
+	data = (void *)(long)ctx_data(ctx);
+	data_end = (void *)(long)ctx->data_end;
+	if (data + sizeof(__u32) > data_end)
+		test_fatal("status code out of bounds");
+	status_code = data;
+	assert(*status_code == CTX_ACT_OK);
+
+	data += sizeof(__u32);
+	if (data + sizeof(struct ethhdr) > data_end)
+		test_fatal("ctx doesn't fit ethhdr");
+	data += sizeof(struct ethhdr);
+	if (data + sizeof(struct ipv6hdr) > data_end)
+		test_fatal("ctx doesn't fit ipv6hdr");
+	/* source IP should stay the same */
+	struct ipv6hdr *ip6 = data;
+	{
+		const __u8 expected_v6_pod_one[16] = v6_pod_one_addr;
+
+		assert(!memcmp(&ip6->saddr, expected_v6_pod_one, 16));
+	}
+
+	test_finish();
+}
+
+static __always_inline int snat_ep_check_v4(const struct __ctx_buff *ctx)
+{
+	void *data, *data_end;
+	__u32 *status_code;
+
+	test_init();
+
+	endpoint_v4_del_entry(v4_pod_one);
+
+	data = (void *)(long)ctx_data(ctx);
+	data_end = (void *)(long)ctx->data_end;
+	if (data + sizeof(__u32) > data_end)
+		test_fatal("status code out of bounds");
+	status_code = data;
+	assert(*status_code == CTX_ACT_OK);
+
+	data += sizeof(__u32);
+	if (data + sizeof(struct ethhdr) > data_end)
+		test_fatal("ctx doesn't fit ethhdr");
+	data += sizeof(struct ethhdr);
+	if (data + sizeof(struct iphdr) > data_end)
+		test_fatal("ctx doesn't fit iphdr");
+	struct iphdr *ip4 = data;
+	/* source IP should be masqueraded to NODE_IP */
+	assert(ip4->saddr == NODE_IP);
+	test_finish();
+}
+
+static __always_inline int snat_ep_check_v6(const struct __ctx_buff *ctx)
+{
+	void *data, *data_end;
+	__u32 *status_code;
+
+	test_init();
+
+	endpoint_v6_del_entry((union v6addr *)v6_pod_one);
+
+	data = (void *)(long)ctx_data(ctx);
+	data_end = (void *)(long)ctx->data_end;
+	if (data + sizeof(__u32) > data_end)
+		test_fatal("status code out of bounds");
+	status_code = data;
+	assert(*status_code == CTX_ACT_OK);
+
+	data += sizeof(__u32);
+	if (data + sizeof(struct ethhdr) > data_end)
+		test_fatal("ctx doesn't fit ethhdr");
+	data += sizeof(struct ethhdr);
+	if (data + sizeof(struct ipv6hdr) > data_end)
+		test_fatal("ctx doesn't fit ipv6hdr");
+	/* source IP should be masqueraded to NODE_IP_V6 */
+	struct ipv6hdr *ip6 = data;
+	{
+		const __u8 expected_node_ip_v6[16] = v6_node_one_addr;
+
+		assert(!memcmp(&ip6->saddr, expected_node_ip_v6, 16));
+	}
+
+	test_finish();
+}
+
 /* NO_SNAT endpoints should not be masqueraded */
 PKTGEN(PROG_TYPE, "host_bpf_masq_v4_5_no_snat_ep_udp")
 int host_bpf_masq_v4_5_no_snat_ep_udp_pktgen(struct __ctx_buff *ctx)
@@ -569,31 +692,7 @@ int host_bpf_masq_v4_5_no_snat_ep_udp_setup(struct __ctx_buff *ctx)
 CHECK(PROG_TYPE, "host_bpf_masq_v4_5_no_snat_ep_udp")
 int host_bpf_masq_v4_5_no_snat_ep_udp_check(const struct __ctx_buff *ctx)
 {
-	void *data, *data_end;
-	__u32 *status_code;
-
-	test_init();
-
-	endpoint_v4_del_entry(v4_pod_one);
-
-	data = (void *)(long)ctx_data(ctx);
-	data_end = (void *)(long)ctx->data_end;
-	if (data + sizeof(__u32) > data_end)
-		test_fatal("status code out of bounds");
-	status_code = data;
-	assert(*status_code == CTX_ACT_OK);
-
-	/* traverse data to find the packet */
-	data += sizeof(__u32);
-	if (data + sizeof(struct ethhdr) > data_end)
-		test_fatal("ctx doesn't fit ethhdr");
-	data += sizeof(struct ethhdr);
-	if (data + sizeof(struct iphdr) > data_end)
-		test_fatal("ctx doesn't fit iphdr");
-	struct iphdr *ip4 = data;
-	/* source IP should stay the same */
-	assert(ip4->saddr == v4_pod_one);
-	test_finish();
+	return no_snat_ep_check_v4(ctx);
 }
 
 PKTGEN(PROG_TYPE, "host_bpf_masq_v6_5_no_snat_ep_udp")
@@ -634,35 +733,7 @@ int host_bpf_masq_v6_5_no_snat_ep_udp_setup(struct __ctx_buff *ctx)
 CHECK(PROG_TYPE, "host_bpf_masq_v6_5_no_snat_ep_udp")
 int host_bpf_masq_v6_5_no_snat_ep_udp_check(const struct __ctx_buff *ctx)
 {
-	void *data, *data_end;
-	__u32 *status_code;
-
-	test_init();
-
-	endpoint_v6_del_entry((union v6addr *)v6_pod_one);
-
-	data = (void *)(long)ctx_data(ctx);
-	data_end = (void *)(long)ctx->data_end;
-	if (data + sizeof(__u32) > data_end)
-		test_fatal("status code out of bounds");
-	status_code = data;
-	assert(*status_code == CTX_ACT_OK);
-
-	data += sizeof(__u32);
-	if (data + sizeof(struct ethhdr) > data_end)
-		test_fatal("ctx doesn't fit ethhdr");
-	data += sizeof(struct ethhdr);
-	if (data + sizeof(struct ipv6hdr) > data_end)
-		test_fatal("ctx doesn't fit ipv6hdr");
-	/* source IP should stay the same */
-	struct ipv6hdr *ip6 = data;
-	{
-		const __u8 expected_v6_pod_one[16] = v6_pod_one_addr;
-
-		assert(!memcmp(&ip6->saddr, expected_v6_pod_one, 16));
-	}
-
-	test_finish();
+	return no_snat_ep_check_v6(ctx);
 }
 
 /* Regular endpoints (without NO_SNAT) should be masqueraded */
@@ -698,30 +769,7 @@ int host_bpf_masq_v4_6_snat_ep_udp_setup(struct __ctx_buff *ctx)
 CHECK(PROG_TYPE, "host_bpf_masq_v4_6_snat_ep_udp")
 int host_bpf_masq_v4_6_snat_ep_udp_check(const struct __ctx_buff *ctx)
 {
-	void *data, *data_end;
-	__u32 *status_code;
-
-	test_init();
-
-	endpoint_v4_del_entry(v4_pod_one);
-
-	data = (void *)(long)ctx_data(ctx);
-	data_end = (void *)(long)ctx->data_end;
-	if (data + sizeof(__u32) > data_end)
-		test_fatal("status code out of bounds");
-	status_code = data;
-	assert(*status_code == CTX_ACT_OK);
-
-	data += sizeof(__u32);
-	if (data + sizeof(struct ethhdr) > data_end)
-		test_fatal("ctx doesn't fit ethhdr");
-	data += sizeof(struct ethhdr);
-	if (data + sizeof(struct iphdr) > data_end)
-		test_fatal("ctx doesn't fit iphdr");
-	struct iphdr *ip4 = data;
-	/* source IP should be masqueraded to NODE_IP */
-	assert(ip4->saddr == NODE_IP);
-	test_finish();
+	return snat_ep_check_v4(ctx);
 }
 
 PKTGEN(PROG_TYPE, "host_bpf_masq_v6_6_snat_ep_udp")
@@ -756,33 +804,271 @@ int host_bpf_masq_v6_6_snat_ep_udp_setup(struct __ctx_buff *ctx)
 CHECK(PROG_TYPE, "host_bpf_masq_v6_6_snat_ep_udp")
 int host_bpf_masq_v6_6_snat_ep_udp_check(const struct __ctx_buff *ctx)
 {
-	void *data, *data_end;
-	__u32 *status_code;
+	return snat_ep_check_v6(ctx);
+}
 
-	test_init();
+PKTGEN(PROG_TYPE, "host_bpf_masq_v4_7_no_snat_ep_tcp")
+int host_bpf_masq_v4_7_no_snat_ep_tcp_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct tcphdr *tcp;
 
-	endpoint_v6_del_entry((union v6addr *)v6_pod_one);
+	pktgen__init(&builder, ctx);
 
-	data = (void *)(long)ctx_data(ctx);
-	data_end = (void *)(long)ctx->data_end;
-	if (data + sizeof(__u32) > data_end)
-		test_fatal("status code out of bounds");
-	status_code = data;
-	assert(*status_code == CTX_ACT_OK);
+	tcp = pktgen__push_ipv4_tcp_packet(&builder,
+					   (__u8 *)node_mac, (__u8 *)server_mac,
+					   v4_pod_one, SERVER_IP,
+					   bpf_htons(12345), SERVER_PORT);
+	if (!tcp)
+		return TEST_ERROR;
 
-	data += sizeof(__u32);
-	if (data + sizeof(struct ethhdr) > data_end)
-		test_fatal("ctx doesn't fit ethhdr");
-	data += sizeof(struct ethhdr);
-	if (data + sizeof(struct ipv6hdr) > data_end)
-		test_fatal("ctx doesn't fit ipv6hdr");
-	/* source IP should be masqueraded to NODE_IP_V6 */
-	struct ipv6hdr *ip6 = data;
-	{
-		const __u8 expected_node_ip_v6[16] = v6_node_one_addr;
+	pktgen__finish(&builder);
+	return 0;
+}
 
-		assert(!memcmp(&ip6->saddr, expected_node_ip_v6, 16));
-	}
+SETUP(PROG_TYPE, "host_bpf_masq_v4_7_no_snat_ep_tcp")
+int host_bpf_masq_v4_7_no_snat_ep_tcp_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v4_add_entry(v4_pod_one, 0, 0, ENDPOINT_F_NO_SNAT_V4, 0, 0, NULL, NULL);
 
-	test_finish();
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v4_7_no_snat_ep_tcp")
+int host_bpf_masq_v4_7_no_snat_ep_tcp_check(const struct __ctx_buff *ctx)
+{
+	return no_snat_ep_check_v4(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v6_7_no_snat_ep_tcp")
+int host_bpf_masq_v6_7_no_snat_ep_tcp_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct tcphdr *tcp;
+
+	pktgen__init(&builder, ctx);
+
+	tcp = pktgen__push_ipv6_tcp_packet(&builder,
+					   (__u8 *)node_mac, (__u8 *)server_mac,
+					   (__u8 *)v6_pod_one, (__u8 *)SERVER_IP_V6,
+					   bpf_htons(12345), SERVER_PORT);
+	if (!tcp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v6_7_no_snat_ep_tcp")
+int host_bpf_masq_v6_7_no_snat_ep_tcp_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v6_add_entry((union v6addr *)v6_pod_one, 0, 0, ENDPOINT_F_NO_SNAT_V6,
+			      0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v6_7_no_snat_ep_tcp")
+int host_bpf_masq_v6_7_no_snat_ep_tcp_check(const struct __ctx_buff *ctx)
+{
+	return no_snat_ep_check_v6(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v4_8_snat_ep_tcp")
+int host_bpf_masq_v4_8_snat_ep_tcp_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct tcphdr *tcp;
+
+	pktgen__init(&builder, ctx);
+
+	tcp = pktgen__push_ipv4_tcp_packet(&builder,
+					   (__u8 *)node_mac, (__u8 *)server_mac,
+					   v4_pod_one, SERVER_IP,
+					   bpf_htons(12345), SERVER_PORT);
+	if (!tcp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v4_8_snat_ep_tcp")
+int host_bpf_masq_v4_8_snat_ep_tcp_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v4_add_entry(v4_pod_one, 0, 0, 0, 0, 0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v4_8_snat_ep_tcp")
+int host_bpf_masq_v4_8_snat_ep_tcp_check(const struct __ctx_buff *ctx)
+{
+	return snat_ep_check_v4(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v6_8_snat_ep_tcp")
+int host_bpf_masq_v6_8_snat_ep_tcp_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct tcphdr *tcp;
+
+	pktgen__init(&builder, ctx);
+
+	tcp = pktgen__push_ipv6_tcp_packet(&builder,
+					   (__u8 *)node_mac, (__u8 *)server_mac,
+					   (__u8 *)v6_pod_one, (__u8 *)SERVER_IP_V6,
+					   bpf_htons(12345), SERVER_PORT);
+	if (!tcp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v6_8_snat_ep_tcp")
+int host_bpf_masq_v6_8_snat_ep_tcp_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v6_add_entry((union v6addr *)v6_pod_one, 0, 0, 0, 0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v6_8_snat_ep_tcp")
+int host_bpf_masq_v6_8_snat_ep_tcp_check(const struct __ctx_buff *ctx)
+{
+	return snat_ep_check_v6(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v4_9_no_snat_ep_icmp_echo")
+int host_bpf_masq_v4_9_no_snat_ep_icmp_echo_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct icmphdr *icmp;
+
+	pktgen__init(&builder, ctx);
+
+	icmp = pktgen__push_ipv4_icmp_packet(&builder,
+					     (__u8 *)node_mac, (__u8 *)server_mac,
+					     v4_pod_one, SERVER_IP,
+					     ICMP_ECHO);
+	if (!icmp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v4_9_no_snat_ep_icmp_echo")
+int host_bpf_masq_v4_9_no_snat_ep_icmp_echo_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v4_add_entry(v4_pod_one, 0, 0, ENDPOINT_F_NO_SNAT_V4, 0, 0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v4_9_no_snat_ep_icmp_echo")
+int host_bpf_masq_v4_9_no_snat_ep_icmp_echo_check(const struct __ctx_buff *ctx)
+{
+	return no_snat_ep_check_v4(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v6_9_no_snat_ep_icmp_echo")
+int host_bpf_masq_v6_9_no_snat_ep_icmp_echo_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct icmp6hdr *icmp;
+
+	pktgen__init(&builder, ctx);
+
+	icmp = pktgen__push_ipv6_icmp6_packet(&builder,
+					      (__u8 *)node_mac, (__u8 *)server_mac,
+					      (__u8 *)v6_pod_one, (__u8 *)SERVER_IP_V6,
+					      ICMPV6_ECHO_REQUEST);
+	if (!icmp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v6_9_no_snat_ep_icmp_echo")
+int host_bpf_masq_v6_9_no_snat_ep_icmp_echo_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v6_add_entry((union v6addr *)v6_pod_one, 0, 0, ENDPOINT_F_NO_SNAT_V6,
+			      0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v6_9_no_snat_ep_icmp_echo")
+int host_bpf_masq_v6_9_no_snat_ep_icmp_echo_check(const struct __ctx_buff *ctx)
+{
+	return no_snat_ep_check_v6(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v4_10_snat_ep_icmp_echo")
+int host_bpf_masq_v4_10_snat_ep_icmp_echo_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct icmphdr *icmp;
+
+	pktgen__init(&builder, ctx);
+
+	icmp = pktgen__push_ipv4_icmp_packet(&builder,
+					     (__u8 *)node_mac, (__u8 *)server_mac,
+					     v4_pod_one, SERVER_IP,
+					     ICMP_ECHO);
+	if (!icmp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v4_10_snat_ep_icmp_echo")
+int host_bpf_masq_v4_10_snat_ep_icmp_echo_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v4_add_entry(v4_pod_one, 0, 0, 0, 0, 0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v4_10_snat_ep_icmp_echo")
+int host_bpf_masq_v4_10_snat_ep_icmp_echo_check(const struct __ctx_buff *ctx)
+{
+	return snat_ep_check_v4(ctx);
+}
+
+PKTGEN(PROG_TYPE, "host_bpf_masq_v6_10_snat_ep_icmp_echo")
+int host_bpf_masq_v6_10_snat_ep_icmp_echo_pktgen(struct __ctx_buff *ctx)
+{
+	struct pktgen builder;
+	struct icmp6hdr *icmp;
+
+	pktgen__init(&builder, ctx);
+
+	icmp = pktgen__push_ipv6_icmp6_packet(&builder,
+					      (__u8 *)node_mac, (__u8 *)server_mac,
+					      (__u8 *)v6_pod_one, (__u8 *)SERVER_IP_V6,
+					      ICMPV6_ECHO_REQUEST);
+	if (!icmp)
+		return TEST_ERROR;
+
+	pktgen__finish(&builder);
+	return 0;
+}
+
+SETUP(PROG_TYPE, "host_bpf_masq_v6_10_snat_ep_icmp_echo")
+int host_bpf_masq_v6_10_snat_ep_icmp_echo_setup(struct __ctx_buff *ctx)
+{
+	endpoint_v6_add_entry((union v6addr *)v6_pod_one, 0, 0, 0, 0, NULL, NULL);
+
+	return netdev_send_packet(ctx);
+}
+
+CHECK(PROG_TYPE, "host_bpf_masq_v6_10_snat_ep_icmp_echo")
+int host_bpf_masq_v6_10_snat_ep_icmp_echo_check(const struct __ctx_buff *ctx)
+{
+	return snat_ep_check_v6(ctx);
 }

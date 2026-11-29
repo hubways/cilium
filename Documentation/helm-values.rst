@@ -237,19 +237,19 @@
      - bool
      - ``false``
    * - :spelling:ignore:`bpf.monitorAggregation`
-     - Configure the level of aggregation for monitor notifications. Valid options are none, low, medium, maximum.
+     - Configure the level of aggregation for monitor notifications. Valid options are none, low, medium, maximum. Deprecated in favor of monitor.aggregation. To be removed in v1.22.
      - string
-     - ``"medium"``
+     - ``""``
    * - :spelling:ignore:`bpf.monitorFlags`
-     - Configure which TCP flags trigger notifications when seen for the first time in a connection.
+     - Configure which TCP flags trigger notifications when seen for the first time in a connection. Deprecated in favor of monitor.aggregationFlags. To be removed in v1.22.
      - string
-     - ``"all"``
+     - ``""``
    * - :spelling:ignore:`bpf.monitorInterval`
-     - Configure the typical time between monitor notifications for active connections.
+     - Configure the typical time between monitor notifications for active connections. Deprecated in favor of monitor.aggregationInterval. To be removed in v1.22.
      - string
-     - ``"5s"``
+     - ``""``
    * - :spelling:ignore:`bpf.monitorTraceIPOption`
-     - Configure the IP tracing option type. This option is used to specify the IP option type to use for tracing. The value must be an integer between 0 and 255. @schema type: [null, integer] minimum: 0 maximum: 255 @schema
+     - Configure the IP tracing option type. Deprecated in favor of monitor.traceIPOption. To be removed in v1.22. @schema type: [null, integer] minimum: 0 maximum: 255 @schema
      - int
      - ``0``
    * - :spelling:ignore:`bpf.natMax`
@@ -1539,13 +1539,21 @@
    * - :spelling:ignore:`eni.nodeSpec`
      - NodeSpec configuration for the ENI
      - object
-     - ``{"deleteOnTermination":null,"disablePrefixDelegation":false,"excludeInterfaceTags":[],"firstInterfaceIndex":null,"securityGroupTags":[],"securityGroups":[],"subnetIDs":[],"subnetTags":[],"usePrimaryAddress":false}``
+     - ``{"deleteOnTermination":null,"disablePrefixDelegation":false,"enaExpress":null,"enaExpressUDP":false,"excludeInterfaceTags":[],"firstInterfaceIndex":null,"securityGroupTags":[],"securityGroups":[],"subnetIDs":[],"subnetTags":[],"usePrimaryAddress":false}``
    * - :spelling:ignore:`eni.nodeSpec.deleteOnTermination`
      - Delete ENI on termination @schema type: [null, boolean] @schema
      - string
      - ``nil``
    * - :spelling:ignore:`eni.nodeSpec.disablePrefixDelegation`
      - Disable prefix delegation for IP allocation
+     - bool
+     - ``false``
+   * - :spelling:ignore:`eni.nodeSpec.enaExpress`
+     - ENA Express configuration of ENIs attached by Cilium. ``disabled`` doesn't configure ENA Express, ``enabled`` enables it if the instance type supports it, and ``inherit`` uses the ENA Express configuration of the primary ENI.
+     - string
+     - ``nil``
+   * - :spelling:ignore:`eni.nodeSpec.enaExpressUDP`
+     - Use ENA Express for UDP traffic when ``enaExpress`` is ``enabled``
      - bool
      - ``false``
    * - :spelling:ignore:`eni.nodeSpec.excludeInterfaceTags`
@@ -1679,7 +1687,7 @@
    * - :spelling:ignore:`envoy.image`
      - Envoy container image.
      - object
-     - ``{"digest":"sha256:96d64e483774aa6e9d5ea7585d3048f848c6f19c26c56d649f44818264dd0378","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/cilium-envoy","tag":"v1.40.2-1794557816-ede493956119acdc9268141721943eebe7da482c","useDigest":true}``
+     - ``{"digest":"sha256:618393c3220fdd8279ff8b35a1eb1bc52b00f81fbdad99f0f9cd16bf0c6a28d4","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/cilium-envoy","tag":"v1.40.2-1795609771-5e051cda96b19825796c95997bea02dbb51b9fc6","useDigest":true}``
    * - :spelling:ignore:`envoy.initContainers`
      - Init containers added to the cilium Envoy DaemonSet.
      - list
@@ -2651,7 +2659,7 @@
    * - :spelling:ignore:`hubble.ui.backend.image`
      - Hubble-ui backend image.
      - object
-     - ``{"digest":"sha256:83b3fc763f3d49948c306bf49b08277383e195904b9ca5c0c0022b2112628787","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/hubble-ui-backend","tag":"v0.13.6","useDigest":true}``
+     - ``{"digest":"sha256:e47a10fb74ee01ac6230895dafb2f180558fbfc4ff3cc0409e767ee995525b0f","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/hubble-ui-backend","tag":"v0.13.7","useDigest":true}``
    * - :spelling:ignore:`hubble.ui.backend.resources`
      - Resource requests and limits for the 'backend' container of the 'hubble-ui' deployment.
      - object
@@ -2687,7 +2695,7 @@
    * - :spelling:ignore:`hubble.ui.frontend.image`
      - Hubble-ui frontend image.
      - object
-     - ``{"digest":"sha256:049a80a03585c043d0c3121bdc518c72b0fd42bae07e4bcce0fdb8f1e88041d0","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/hubble-ui","tag":"v0.13.6","useDigest":true}``
+     - ``{"digest":"sha256:1773bca237e3fc3d922b50f6d0e40ef17f8eca3fe5cd1abc6620eef88a640346","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/hubble-ui","tag":"v0.13.7","useDigest":true}``
    * - :spelling:ignore:`hubble.ui.frontend.resources`
      - Resource requests and limits for the 'frontend' container of the 'hubble-ui' deployment.
      - object
@@ -3285,13 +3293,37 @@
      - int
      - ``0``
    * - :spelling:ignore:`monitor`
-     - cilium-monitor sidecar.
+     - Everything to control the tracking of packets in the datapath, including monitor aggregation.
      - object
-     - ``{"enabled":false}``
+     - ``{"aggregation":"medium","aggregationFlags":"all","aggregationInterval":"5s","enabled":false,"netdevTracing":false,"sidecar":false,"traceIPOption":0}``
+   * - :spelling:ignore:`monitor.aggregation`
+     - Configure the level of aggregation for monitor notifications. Valid options are none, low, medium, maximum.
+     - string
+     - ``"medium"``
+   * - :spelling:ignore:`monitor.aggregationFlags`
+     - Configure which TCP flags trigger notifications when seen for the first time in a connection.
+     - string
+     - ``"all"``
+   * - :spelling:ignore:`monitor.aggregationInterval`
+     - Configure the typical time between monitor notifications for active connections.
+     - string
+     - ``"5s"``
    * - :spelling:ignore:`monitor.enabled`
+     - Enable the cilium-monitor sidecar. Deprecated in favor of monitor.sidecar. To be removed in v1.22.
+     - bool
+     - ``false``
+   * - :spelling:ignore:`monitor.netdevTracing`
+     - Enables tracing for native devices.
+     - bool
+     - ``false``
+   * - :spelling:ignore:`monitor.sidecar`
      - Enable the cilium-monitor sidecar.
      - bool
      - ``false``
+   * - :spelling:ignore:`monitor.traceIPOption`
+     - Configure the IP tracing option type. This option is used to specify the IP option type to use for tracing. The value must be an integer between 0 and 255. @schema type: [null, integer] minimum: 0 maximum: 255 @schema
+     - int
+     - ``0``
    * - :spelling:ignore:`name`
      - Agent daemonset name.
      - string
@@ -3399,7 +3431,7 @@
    * - :spelling:ignore:`nodeinit.image`
      - node-init image.
      - object
-     - ``{"digest":"sha256:f6d8cc0d4210ef3905631994d5b4c906d35580c9d928f778aa489f51edd2bdd6","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/startup-script","tag":"1793630414-e47a187","useDigest":true}``
+     - ``{"digest":"sha256:aa4404a9d5ac68785e3f1ad79edd660e63f769c7b604be078d842549c3234a26","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/startup-script","tag":"1794852150-c40af43","useDigest":true}``
    * - :spelling:ignore:`nodeinit.minReadySeconds`
      - Minimum number of seconds for which a newly created node-init pod should be ready before it is considered available.
      - int
@@ -3767,7 +3799,7 @@
    * - :spelling:ignore:`preflight.envoy.image`
      - Envoy pre-flight image.
      - object
-     - ``{"digest":"sha256:96d64e483774aa6e9d5ea7585d3048f848c6f19c26c56d649f44818264dd0378","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/cilium-envoy","tag":"v1.40.2-1794557816-ede493956119acdc9268141721943eebe7da482c","useDigest":true}``
+     - ``{"digest":"sha256:618393c3220fdd8279ff8b35a1eb1bc52b00f81fbdad99f0f9cd16bf0c6a28d4","override":null,"pullPolicy":"Always","repository":"quay.io/cilium/cilium-envoy","tag":"v1.40.2-1795609771-5e051cda96b19825796c95997bea02dbb51b9fc6","useDigest":true}``
    * - :spelling:ignore:`preflight.extraEnv`
      - Additional preflight environment variables.
      - list

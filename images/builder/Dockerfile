@@ -3,9 +3,9 @@
 # Copyright Authors of Cilium
 # SPDX-License-Identifier: Apache-2.0
 
-ARG UBUNTU_IMAGE=docker.io/library/ubuntu:26.04@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96
-ARG TESTER_IMAGE=quay.io/cilium/image-tester:1794627139-cbd6142@sha256:3df03d1e71629c94ffba4303863c403f88892dc0d978f6f248450d3f2c51121c
-ARG GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:5e8afd493a7124a8586e134d9b532731161d4b9becf9dee5a5956b107426f93d
+ARG UBUNTU_IMAGE=docker.io/library/ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+ARG TESTER_IMAGE=quay.io/cilium/image-tester:1795527718-0629565@sha256:f0da3cdd1fe442331431cccac27e1c81f7ca4218465bf1caa318ef5a4e183dcf
+ARG GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
 ARG CILIUM_LLVM_IMAGE=quay.io/cilium/cilium-llvm:21.1.8-1788778131-5dd7297@sha256:a310143ff6f8b953f09112e923fa8f7ae407de545339630652a9048032cf3225
 
 FROM ${GOLANG_IMAGE} AS golang-dist
@@ -82,12 +82,18 @@ RUN --mount=type=bind,readwrite,target=/go/src/github.com/cilium/cilium/images/b
     ./install-test-formatters.sh
 
 # clang compiles the BPF datapath in the builder (e.g. 'make -C bpf build_all',
-# 'make run_bpf_tests')
+# 'make run_bpf_tests'),
+# clang-format is used to auto-format protoc files in api/v1,
 # llvm-objcopy/llvm-strip are used by the BPF Go tests (pkg/bpf/testdata).
 # llc is intentionally not copied: the BPF build is clang-only, and the datapath
 # verifier tests extract the toolchain from the cilium-llvm image (see
 # contrib/scripts/extract-llvm.sh), not from this image.
-COPY --from=llvm-dist /usr/local/bin/clang /usr/local/bin/llvm-objcopy /usr/local/bin/llvm-strip /bin/
+COPY --from=llvm-dist \
+	/usr/local/bin/clang \
+	/usr/local/bin/clang-format \
+	/usr/local/bin/llvm-objcopy \
+	/usr/local/bin/llvm-strip \
+	/bin/
 
 # Create a cache directory with 777 so that we can run the builder image and
 # compile golang code from any UID.

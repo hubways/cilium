@@ -32,6 +32,7 @@ import (
 	"github.com/cilium/cilium/pkg/loadbalancer"
 	lbmaps "github.com/cilium/cilium/pkg/loadbalancer/maps"
 	"github.com/cilium/cilium/pkg/loadbalancer/reflectors"
+	mapregistry "github.com/cilium/cilium/pkg/maps/registry"
 	"github.com/cilium/cilium/pkg/time"
 )
 
@@ -361,22 +362,16 @@ type TestSkipLBMap lbmaps.SkipLBMap
 type skiplbmapParams struct {
 	cell.In
 
-	Logger             *slog.Logger
 	TestSkipLBMap      TestSkipLBMap `optional:"true"`
 	Lifecycle          cell.Lifecycle
 	NetNSCookieSupport reflectors.HaveNetNSCookieSupport
+	MapRegistry        *mapregistry.MapRegistry
 }
 
-func newSkipLBMap(p skiplbmapParams) (out bpf.MapOut[lbmaps.SkipLBMap], err error) {
+func newSkipLBMap(p skiplbmapParams) (out bpf.MapOut[lbmaps.SkipLBMap]) {
 	if p.TestSkipLBMap != nil {
 		m := lbmaps.SkipLBMap(p.TestSkipLBMap)
 		out = bpf.NewMapOut(m)
-		return
-	}
-
-	var m lbmaps.SkipLBMap
-	m, err = lbmaps.NewSkipLBMap(p.Logger)
-	if err != nil {
 		return
 	}
 
@@ -384,15 +379,7 @@ func newSkipLBMap(p skiplbmapParams) (out bpf.MapOut[lbmaps.SkipLBMap], err erro
 		return
 	}
 
-	p.Lifecycle.Append(cell.Hook{
-		OnStart: func(cell.HookContext) error {
-			return m.OpenOrCreate()
-		},
-		OnStop: func(cell.HookContext) error {
-			return m.Close()
-		},
-	})
-	out = bpf.NewMapOut(m)
+	out = bpf.NewMapOut(lbmaps.NewSkipLBMap(p.Lifecycle, p.MapRegistry))
 	return
 }
 

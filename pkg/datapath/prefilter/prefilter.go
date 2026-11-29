@@ -5,70 +5,54 @@ package prefilter
 
 import (
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 
 	"github.com/cilium/hive/cell"
 
-	"github.com/cilium/cilium/pkg/bpf"
+	datapathmaps "github.com/cilium/cilium/pkg/datapath/maps"
 	"github.com/cilium/cilium/pkg/lock"
 	"github.com/cilium/cilium/pkg/maps/cidrmap"
+	"github.com/cilium/cilium/pkg/maps/registry"
 	"github.com/cilium/cilium/pkg/option"
 )
 
 // PreFilter an interface for an XDP pre-filter.
 type PreFilter interface {
 	Enabled() bool
-	WriteConfig(fw io.Writer)
 	Dump(to []string) ([]string, int64)
 	Insert(revision int64, cidrs []net.IPNet) error
 	Delete(revision int64, cidrs []net.IPNet) error
 }
 
-type preFilterMapType int
+type preFilterMapSpec struct {
+	name      string
+	prefixlen int
+	prefixdyn bool
+}
 
-const (
-	prefixesV4Dyn preFilterMapType = iota
-	prefixesV4Fix
-	prefixesV6Dyn
-	prefixesV6Fix
-	mapCount
-)
-
-const (
-	// Arbitrary chosen for now. We don't preallocate elements,
-	// so we could bump the limit if needed later on.
-	maxLKeys = 1024 * 64
-	maxHKeys = 1024 * 1024 * 20
-)
-
-type preFilterMaps [mapCount]*cidrmap.CIDRMap
+var preFilterMapSpecs = []preFilterMapSpec{
+	{datapathmaps.CiliumCIDRV4Dyn, net.IPv4len * 8, true},
+	{datapathmaps.CiliumCIDRV4Fix, net.IPv4len * 8, false},
+	{datapathmaps.CiliumCIDRV6Dyn, net.IPv6len * 8, true},
+	{datapathmaps.CiliumCIDRV6Fix, net.IPv6len * 8, false},
+}
 
 // PreFilter holds global info on related CIDR maps participating in prefilter
 type preFilter struct {
 	logger   *slog.Logger
-	maps     preFilterMaps
+	maps     map[string]*cidrmap.CIDRMap
 	revision int64
 	mutex    lock.RWMutex
 
 	enabled bool
 }
 
-// WriteConfig dumps the configuration for the corresponding header file
-func (p *preFilter) WriteConfig(fw io.Writer) {
-	p.mutex.RLock()
-	defer p.mutex.RUnlock()
-
-	fmt.Fprintf(fw, "#define CIDR4_HMAP_ELEMS %d\n", maxHKeys)
-	fmt.Fprintf(fw, "#define CIDR4_LMAP_ELEMS %d\n", maxLKeys)
-}
-
-func (p *preFilter) dumpOneMap(which preFilterMapType, to []string) []string {
-	if p.maps[which] == nil {
+func (p *preFilter) dumpOneMap(name string, to []string) []string {
+	if p.maps[name] == nil {
 		return to
 	}
-	return p.maps[which].CIDRDump(to)
+	return p.maps[name].CIDRDump(to)
 }
 
 func (p *preFilter) Enabled() bool {
@@ -83,25 +67,28 @@ func (p *preFilter) Dump(to []string) ([]string, int64) {
 
 	p.mutex.RLock()
 	defer p.mutex.RUnlock()
-	for i := range mapCount {
-		to = p.dumpOneMap(i, to)
+	for _, spec := range preFilterMapSpecs {
+		to = p.dumpOneMap(spec.name, to)
 	}
 	return to, p.revision
 }
 
-func (p *preFilter) selectMap(ones, bits int) preFilterMapType {
-	if bits == net.IPv4len*8 {
+func (p *preFilter) selectMap(cidr net.IPNet) (string, error) {
+	ones, bits := cidr.Mask.Size()
+
+	switch bits {
+	case net.IPv4len * 8:
 		if ones == bits {
-			return prefixesV4Fix
+			return datapathmaps.CiliumCIDRV4Fix, nil
 		}
-		return prefixesV4Dyn
-	} else if bits == net.IPv6len*8 {
+		return datapathmaps.CiliumCIDRV4Dyn, nil
+	case net.IPv6len * 8:
 		if ones == bits {
-			return prefixesV6Fix
+			return datapathmaps.CiliumCIDRV6Fix, nil
 		}
-		return prefixesV6Dyn
-	} else {
-		return mapCount
+		return datapathmaps.CiliumCIDRV6Dyn, nil
+	default:
+		return "", fmt.Errorf("unsupported CIDR %s", cidr.String())
 	}
 }
 
@@ -120,13 +107,16 @@ func (p *preFilter) Insert(revision int64, cidrs []net.IPNet) error {
 		return fmt.Errorf("Latest revision is %d not %d", p.revision, revision)
 	}
 	for _, cidr := range cidrs {
-		ones, bits := cidr.Mask.Size()
-		which := p.selectMap(ones, bits)
-		if which == mapCount || p.maps[which] == nil {
+		name, err := p.selectMap(cidr)
+		if err != nil {
+			ret = err
+			break
+		}
+		if p.maps[name] == nil {
 			ret = fmt.Errorf("No map enabled for CIDR string %s", cidr.String())
 			break
 		}
-		err := p.maps[which].InsertCIDR(cidr)
+		err = p.maps[name].InsertCIDR(cidr)
 		if err != nil {
 			ret = fmt.Errorf("Error inserting CIDR string %s: %w", cidr.String(), err)
 			break
@@ -139,9 +129,8 @@ func (p *preFilter) Insert(revision int64, cidrs []net.IPNet) error {
 		return ret
 	}
 	for _, cidr := range undoQueue {
-		ones, bits := cidr.Mask.Size()
-		which := p.selectMap(ones, bits)
-		p.maps[which].DeleteCIDR(cidr)
+		name, _ := p.selectMap(cidr)
+		p.maps[name].DeleteCIDR(cidr)
 	}
 	return ret
 }
@@ -161,20 +150,21 @@ func (p *preFilter) Delete(revision int64, cidrs []net.IPNet) error {
 		return fmt.Errorf("Latest revision is %d not %d", p.revision, revision)
 	}
 	for _, cidr := range cidrs {
-		ones, bits := cidr.Mask.Size()
-		which := p.selectMap(ones, bits)
-		if which == mapCount || p.maps[which] == nil {
+		name, err := p.selectMap(cidr)
+		if err != nil {
+			return err
+		}
+		if p.maps[name] == nil {
 			return fmt.Errorf("No map enabled for CIDR string %s", cidr.String())
 		}
 		// Lets check obvious cases first, so we don't need to painfully unroll
-		if !p.maps[which].CIDRExists(cidr) {
+		if !p.maps[name].CIDRExists(cidr) {
 			return fmt.Errorf("No map entry for CIDR string %s", cidr.String())
 		}
 	}
 	for _, cidr := range cidrs {
-		ones, bits := cidr.Mask.Size()
-		which := p.selectMap(ones, bits)
-		err := p.maps[which].DeleteCIDR(cidr)
+		name, _ := p.selectMap(cidr)
+		err := p.maps[name].DeleteCIDR(cidr)
 		if err != nil {
 			ret = fmt.Errorf("Error deleting CIDR string %s: %w", cidr.String(), err)
 			break
@@ -187,53 +177,24 @@ func (p *preFilter) Delete(revision int64, cidrs []net.IPNet) error {
 		return ret
 	}
 	for _, cidr := range undoQueue {
-		ones, bits := cidr.Mask.Size()
-		which := p.selectMap(ones, bits)
-		p.maps[which].InsertCIDR(cidr)
+		name, _ := p.selectMap(cidr)
+		p.maps[name].InsertCIDR(cidr)
 	}
 	return ret
 }
 
-func (p *preFilter) initOneMap(which preFilterMapType) error {
-	var prefixdyn bool
-	var prefixlen int
-	var maxelems uint32
-	var path string
-	var err error
-
-	switch which {
-	case prefixesV4Dyn:
-		prefixlen = net.IPv4len * 8
-		prefixdyn = true
-		maxelems = maxLKeys
-		path = bpf.MapPath(p.logger, cidrmap.MapName+"v4_dyn")
-	case prefixesV4Fix:
-		prefixlen = net.IPv4len * 8
-		prefixdyn = false
-		maxelems = maxHKeys
-		path = bpf.MapPath(p.logger, cidrmap.MapName+"v4_fix")
-	case prefixesV6Dyn:
-		prefixlen = net.IPv6len * 8
-		prefixdyn = true
-		maxelems = maxLKeys
-		path = bpf.MapPath(p.logger, cidrmap.MapName+"v6_dyn")
-	case prefixesV6Fix:
-		prefixlen = net.IPv6len * 8
-		prefixdyn = false
-		maxelems = maxHKeys
-		path = bpf.MapPath(p.logger, cidrmap.MapName+"v6_fix")
-	}
-
-	p.maps[which], err = cidrmap.OpenMapElems(p.logger, path, prefixlen, prefixdyn, maxelems)
+func (p *preFilter) initOneMap(reg *registry.MapRegistry, spec preFilterMapSpec) error {
+	m, err := cidrmap.OpenMapFromRegistry(reg, p.logger, spec.name, spec.prefixlen, spec.prefixdyn)
 	if err != nil {
 		return err
 	}
+	p.maps[spec.name] = m
 	return nil
 }
 
-func (p *preFilter) init() error {
-	for i := range mapCount {
-		if err := p.initOneMap(i); err != nil {
+func (p *preFilter) init(reg *registry.MapRegistry) error {
+	for _, spec := range preFilterMapSpecs {
+		if err := p.initOneMap(reg, spec); err != nil {
 			return err
 		}
 	}
@@ -241,9 +202,15 @@ func (p *preFilter) init() error {
 }
 
 // newPreFilter returns prefilter handle
-func newPreFilter(logger *slog.Logger, config *option.DaemonConfig, lifecycle cell.Lifecycle) PreFilter {
+func newPreFilter(
+	logger *slog.Logger,
+	config *option.DaemonConfig,
+	lifecycle cell.Lifecycle,
+	reg *registry.MapRegistry,
+) PreFilter {
 	p := &preFilter{
 		logger:   logger,
+		maps:     make(map[string]*cidrmap.CIDRMap),
 		revision: 1,
 		enabled:  config.EnableXDPPrefilter,
 	}
@@ -254,7 +221,7 @@ func newPreFilter(logger *slog.Logger, config *option.DaemonConfig, lifecycle ce
 				// Only needed here given we access pinned maps.
 				p.mutex.Lock()
 				defer p.mutex.Unlock()
-				return p.init()
+				return p.init(reg)
 			},
 		})
 	}

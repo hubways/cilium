@@ -624,7 +624,7 @@ func (n *linuxNodeHandler) createNodeRouteSpec(prefix netip.Prefix, isLocalNode 
 }
 
 func (n *linuxNodeHandler) lookupNodeRoute(prefix netip.Prefix, isLocalNode bool) (*route.Route, error) {
-	if !prefix.IsValid() {
+	if !prefix.IsValid() || !n.familyEnabled(prefix) {
 		return nil, nil
 	}
 
@@ -713,7 +713,12 @@ func (n *linuxNodeHandler) addNodeRoutes(prefixes []netip.Prefix, isLocalNode bo
 func (n *linuxNodeHandler) removeNodeRoutes(prefixes []netip.Prefix, isLocalNode bool) error {
 	var errs error
 	for _, prefix := range prefixes {
-		if rt, _ := n.lookupNodeRoute(prefix, isLocalNode); rt != nil {
+		rt, err := n.lookupNodeRoute(prefix, isLocalNode)
+		if err != nil {
+			errs = errors.Join(errs, fmt.Errorf("failed to look up node route %q: %w", prefix, err))
+			continue
+		}
+		if rt != nil {
 			if err := n.deleteNodeRoute(prefix, isLocalNode); err != nil {
 				errs = errors.Join(errs, fmt.Errorf("failed to remove aux route %q: %w", prefix, err))
 			}
@@ -777,28 +782,31 @@ func (n *linuxNodeHandler) nodeUpdate(oldNode, newNode *nodeTypes.Node, firstAdd
 		return errors.Join(errs, n.updateHybridRoutes(oldNode, newNode, isLocalNode))
 	}
 
+	_, recovering := n.pendingNodes[newNode.Identity()]
+	oldEncapsulation := oldNode != nil && n.enableEncapsulation(oldNode)
 	if n.enableEncapsulation(newNode) {
-		if err := n.updateOrRemoveNodeRoutes(oldAllIP4AllocCidrs, newAllIP4AllocCidrs, isLocalNode); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("failed to enable encapsulation: single cluster routes: ipv4: %w", err))
+		added4, removed4 := diffPrefixes(oldAllIP4AllocCidrs, newAllIP4AllocCidrs)
+		added6, removed6 := diffPrefixes(oldAllIP6AllocCidrs, newAllIP6AllocCidrs)
+		// Unchanged prefixes need routes when entering tunnel mode or recovering
+		// from a failed update that may have removed them.
+		if !oldEncapsulation || recovering {
+			added4, added6 = newAllIP4AllocCidrs, newAllIP6AllocCidrs
 		}
-		if err := n.updateOrRemoveNodeRoutes(oldAllIP6AllocCidrs, newAllIP6AllocCidrs, isLocalNode); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("failed to enable encapsulation: single cluster routes: ipv6: %w", err))
-		}
-	} else if firstAddition {
-		for _, ipv4AllocCIDR := range newAllIP4AllocCidrs {
-			if rt, _ := n.lookupNodeRoute(ipv4AllocCIDR, isLocalNode); rt != nil {
-				if err := n.deleteNodeRoute(ipv4AllocCIDR, isLocalNode); err != nil {
-					errs = errors.Join(errs, fmt.Errorf("failed to clean up stale tunnel route for ipv4: %w", err))
-				}
-			}
-		}
-		for _, ipv6AllocCIDR := range newAllIP6AllocCidrs {
-			if rt, _ := n.lookupNodeRoute(ipv6AllocCIDR, isLocalNode); rt != nil {
-				if err := n.deleteNodeRoute(ipv6AllocCIDR, isLocalNode); err != nil {
-					errs = errors.Join(errs, fmt.Errorf("failed to clean up stale tunnel route for ipv6: %w", err))
-				}
-			}
-		}
+		errs = errors.Join(errs,
+			n.addNodeRoutes(added4, isLocalNode),
+			n.addNodeRoutes(added6, isLocalNode),
+			n.removeNodeRoutes(removed4, isLocalNode),
+			n.removeNodeRoutes(removed6, isLocalNode),
+		)
+	} else if firstAddition || oldEncapsulation || recovering {
+		// Clean up stale tunnel routes only on discovery, mode transitions,
+		// or recovery. Include both versions when prefixes also changed.
+		errs = errors.Join(errs,
+			n.removeNodeRoutes(oldAllIP4AllocCidrs, isLocalNode),
+			n.removeNodeRoutes(oldAllIP6AllocCidrs, isLocalNode),
+			n.removeNodeRoutes(newAllIP4AllocCidrs, isLocalNode),
+			n.removeNodeRoutes(newAllIP6AllocCidrs, isLocalNode),
+		)
 	}
 	return errs
 }
@@ -1049,26 +1057,29 @@ func (n *linuxNodeHandler) updateHybridRoutes(oldNode, newNode *nodeTypes.Node, 
 	localGroups := n.localSubnetGroups()
 	newTun4, newDir4 := n.classifyRemoteCIDRs(newNode.GetIPv4AllocCIDRs(), localGroups)
 	newTun6, newDir6 := n.classifyRemoteCIDRs(newNode.GetIPv6AllocCIDRs(), localGroups)
-	var oldTun4, oldTun6 []netip.Prefix
+	var old4, old6 []netip.Prefix
 	if oldNode != nil {
-		oldTun4, _ = n.classifyRemoteCIDRs(oldNode.GetIPv4AllocCIDRs(), localGroups)
-		oldTun6, _ = n.classifyRemoteCIDRs(oldNode.GetIPv6AllocCIDRs(), localGroups)
+		old4 = oldNode.GetIPv4AllocCIDRs()
+		old6 = oldNode.GetIPv6AllocCIDRs()
 	}
 
-	addedTun4, removedTun4 := diffPrefixes(oldTun4, newTun4)
-	addedTun6, removedTun6 := diffPrefixes(oldTun6, newTun6)
+	_, removed4 := diffPrefixes(old4, newNode.GetIPv4AllocCIDRs())
+	_, removed6 := diffPrefixes(old6, newNode.GetIPv6AllocCIDRs())
+
+	// Reapply desired routes: classifying oldNode with the current topology
+	// cannot recover the route types installed before a topology change.
 
 	var errs error
-	if err := n.addNodeRoutes(addedTun4, isLocalNode); err != nil {
+	if err := n.addNodeRoutes(newTun4, isLocalNode); err != nil {
 		errs = errors.Join(errs, fmt.Errorf("hybrid tunnel routes ipv4: %w", err))
 	}
-	if err := n.addNodeRoutes(addedTun6, isLocalNode); err != nil {
+	if err := n.addNodeRoutes(newTun6, isLocalNode); err != nil {
 		errs = errors.Join(errs, fmt.Errorf("hybrid tunnel routes ipv6: %w", err))
 	}
-	if err := n.removeNodeRoutes(removedTun4, isLocalNode); err != nil {
+	if err := n.removeNodeRoutes(removed4, isLocalNode); err != nil {
 		errs = errors.Join(errs, fmt.Errorf("hybrid tunnel routes ipv4: %w", err))
 	}
-	if err := n.removeNodeRoutes(removedTun6, isLocalNode); err != nil {
+	if err := n.removeNodeRoutes(removed6, isLocalNode); err != nil {
 		errs = errors.Join(errs, fmt.Errorf("hybrid tunnel routes ipv6: %w", err))
 	}
 	// Defensive cleanup: a CIDR's classification may have changed since a prior

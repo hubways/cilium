@@ -193,6 +193,26 @@ func (ActivityStatus) Values() []ActivityStatus {
 	}
 }
 
+type AdditionalKeyExchangeRequirement string
+
+// Enum values for AdditionalKeyExchangeRequirement
+const (
+	AdditionalKeyExchangeRequirementRequired AdditionalKeyExchangeRequirement = "required"
+	AdditionalKeyExchangeRequirementOptional AdditionalKeyExchangeRequirement = "optional"
+)
+
+// Values returns all known values for AdditionalKeyExchangeRequirement. Note that
+// this can be expanded in the future, and so it is only as up to date as the
+// client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (AdditionalKeyExchangeRequirement) Values() []AdditionalKeyExchangeRequirement {
+	return []AdditionalKeyExchangeRequirement{
+		"required",
+		"optional",
+	}
+}
+
 type AddressAttributeName string
 
 // Enum values for AddressAttributeName
@@ -3135,6 +3155,46 @@ func (FindingsFound) Values() []FindingsFound {
 	}
 }
 
+type FirewallMode string
+
+// Enum values for FirewallMode
+const (
+	FirewallModeMonitor FirewallMode = "monitor"
+	FirewallModeEnforce FirewallMode = "enforce"
+)
+
+// Values returns all known values for FirewallMode. Note that this can be
+// expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FirewallMode) Values() []FirewallMode {
+	return []FirewallMode{
+		"monitor",
+		"enforce",
+	}
+}
+
+type FirewallOnboardingStatus string
+
+// Enum values for FirewallOnboardingStatus
+const (
+	FirewallOnboardingStatusPending   FirewallOnboardingStatus = "pending"
+	FirewallOnboardingStatusActive    FirewallOnboardingStatus = "active"
+	FirewallOnboardingStatusDisabling FirewallOnboardingStatus = "disabling"
+)
+
+// Values returns all known values for FirewallOnboardingStatus. Note that this
+// can be expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FirewallOnboardingStatus) Values() []FirewallOnboardingStatus {
+	return []FirewallOnboardingStatus{
+		"pending",
+		"active",
+		"disabling",
+	}
+}
+
 type FleetActivityStatus string
 
 // Enum values for FleetActivityStatus
@@ -3401,6 +3461,120 @@ func (FleetType) Values() []FleetType {
 	}
 }
 
+type FlexCostAllocationAssociationMode string
+
+// Enum values for FlexCostAllocationAssociationMode
+const (
+	FlexCostAllocationAssociationModeDirect FlexCostAllocationAssociationMode = "direct"
+	FlexCostAllocationAssociationModeScope  FlexCostAllocationAssociationMode = "scope"
+)
+
+// Values returns all known values for FlexCostAllocationAssociationMode. Note
+// that this can be expanded in the future, and so it is only as up to date as the
+// client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FlexCostAllocationAssociationMode) Values() []FlexCostAllocationAssociationMode {
+	return []FlexCostAllocationAssociationMode{
+		"direct",
+		"scope",
+	}
+}
+
+type FlexCostAllocationCostDimension string
+
+// Enum values for FlexCostAllocationCostDimension
+const (
+	FlexCostAllocationCostDimensionDataTransfer   FlexCostAllocationCostDimension = "data-transfer"
+	FlexCostAllocationCostDimensionDataProcessing FlexCostAllocationCostDimension = "data-processing"
+)
+
+// Values returns all known values for FlexCostAllocationCostDimension. Note that
+// this can be expanded in the future, and so it is only as up to date as the
+// client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FlexCostAllocationCostDimension) Values() []FlexCostAllocationCostDimension {
+	return []FlexCostAllocationCostDimension{
+		"data-transfer",
+		"data-processing",
+	}
+}
+
+type FlexCostAllocationNetworkResourceScopeType string
+
+// Enum values for FlexCostAllocationNetworkResourceScopeType
+const (
+	FlexCostAllocationNetworkResourceScopeTypeAccount FlexCostAllocationNetworkResourceScopeType = "account"
+	FlexCostAllocationNetworkResourceScopeTypeVpc     FlexCostAllocationNetworkResourceScopeType = "vpc"
+	FlexCostAllocationNetworkResourceScopeTypeSubnet  FlexCostAllocationNetworkResourceScopeType = "subnet"
+)
+
+// Values returns all known values for FlexCostAllocationNetworkResourceScopeType.
+// Note that this can be expanded in the future, and so it is only as up to date as
+// the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FlexCostAllocationNetworkResourceScopeType) Values() []FlexCostAllocationNetworkResourceScopeType {
+	return []FlexCostAllocationNetworkResourceScopeType{
+		"account",
+		"vpc",
+		"subnet",
+	}
+}
+
+type FlexCostAllocationNetworkResourceType string
+
+// Enum values for FlexCostAllocationNetworkResourceType
+const (
+	FlexCostAllocationNetworkResourceTypeNatgw FlexCostAllocationNetworkResourceType = "natgw"
+	FlexCostAllocationNetworkResourceTypePcx   FlexCostAllocationNetworkResourceType = "pcx"
+	FlexCostAllocationNetworkResourceTypeEc2   FlexCostAllocationNetworkResourceType = "ec2"
+)
+
+// Values returns all known values for FlexCostAllocationNetworkResourceType. Note
+// that this can be expanded in the future, and so it is only as up to date as the
+// client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FlexCostAllocationNetworkResourceType) Values() []FlexCostAllocationNetworkResourceType {
+	return []FlexCostAllocationNetworkResourceType{
+		"natgw",
+		"pcx",
+		"ec2",
+	}
+}
+
+type FlexCostAllocationReportingGranularity string
+
+// Enum values for FlexCostAllocationReportingGranularity
+const (
+	FlexCostAllocationReportingGranularityEni       FlexCostAllocationReportingGranularity = "eni"
+	FlexCostAllocationReportingGranularityEc2       FlexCostAllocationReportingGranularity = "ec2"
+	FlexCostAllocationReportingGranularitySubnet    FlexCostAllocationReportingGranularity = "subnet"
+	FlexCostAllocationReportingGranularityVpc       FlexCostAllocationReportingGranularity = "vpc"
+	FlexCostAllocationReportingGranularityAccount   FlexCostAllocationReportingGranularity = "account"
+	FlexCostAllocationReportingGranularityPeeringId FlexCostAllocationReportingGranularity = "peering-id"
+	FlexCostAllocationReportingGranularityCidr      FlexCostAllocationReportingGranularity = "cidr"
+)
+
+// Values returns all known values for FlexCostAllocationReportingGranularity.
+// Note that this can be expanded in the future, and so it is only as up to date as
+// the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (FlexCostAllocationReportingGranularity) Values() []FlexCostAllocationReportingGranularity {
+	return []FlexCostAllocationReportingGranularity{
+		"eni",
+		"ec2",
+		"subnet",
+		"vpc",
+		"account",
+		"peering-id",
+		"cidr",
+	}
+}
+
 type FlexibleEnaQueuesSupport string
 
 // Enum values for FlexibleEnaQueuesSupport
@@ -3430,6 +3604,9 @@ const (
 	FlowLogsResourceTypeTransitGateway           FlowLogsResourceType = "TransitGateway"
 	FlowLogsResourceTypeTransitGatewayAttachment FlowLogsResourceType = "TransitGatewayAttachment"
 	FlowLogsResourceTypeRegionalNatGateway       FlowLogsResourceType = "RegionalNatGateway"
+	FlowLogsResourceTypeCoreNetwork              FlowLogsResourceType = "CoreNetwork"
+	FlowLogsResourceTypeCoreNetworkEdge          FlowLogsResourceType = "CoreNetworkEdge"
+	FlowLogsResourceTypeCoreNetworkAttachment    FlowLogsResourceType = "CoreNetworkAttachment"
 )
 
 // Values returns all known values for FlowLogsResourceType. Note that this can be
@@ -3444,6 +3621,9 @@ func (FlowLogsResourceType) Values() []FlowLogsResourceType {
 		"TransitGateway",
 		"TransitGatewayAttachment",
 		"RegionalNatGateway",
+		"CoreNetwork",
+		"CoreNetworkEdge",
+		"CoreNetworkAttachment",
 	}
 }
 
@@ -7786,10 +7966,12 @@ type IpamPolicyResourceType string
 
 // Enum values for IpamPolicyResourceType
 const (
-	IpamPolicyResourceTypeAlb  IpamPolicyResourceType = "alb"
-	IpamPolicyResourceTypeEip  IpamPolicyResourceType = "eip"
-	IpamPolicyResourceTypeRds  IpamPolicyResourceType = "rds"
-	IpamPolicyResourceTypeRnat IpamPolicyResourceType = "rnat"
+	IpamPolicyResourceTypeAlb                    IpamPolicyResourceType = "alb"
+	IpamPolicyResourceTypeEip                    IpamPolicyResourceType = "eip"
+	IpamPolicyResourceTypeRds                    IpamPolicyResourceType = "rds"
+	IpamPolicyResourceTypeRnat                   IpamPolicyResourceType = "rnat"
+	IpamPolicyResourceTypeLambdaNetworkConnector IpamPolicyResourceType = "lambda-network-connector"
+	IpamPolicyResourceTypeIgwFirewall            IpamPolicyResourceType = "igw-firewall"
 )
 
 // Values returns all known values for IpamPolicyResourceType. Note that this can
@@ -7802,6 +7984,8 @@ func (IpamPolicyResourceType) Values() []IpamPolicyResourceType {
 		"eip",
 		"rds",
 		"rnat",
+		"lambda-network-connector",
+		"igw-firewall",
 	}
 }
 
@@ -8410,6 +8594,7 @@ const (
 	IpamRoutingPolicyRegistrationStateUpdateComplete   IpamRoutingPolicyRegistrationState = "update-complete"
 	IpamRoutingPolicyRegistrationStateDeleteInProgress IpamRoutingPolicyRegistrationState = "delete-in-progress"
 	IpamRoutingPolicyRegistrationStateDeleteComplete   IpamRoutingPolicyRegistrationState = "delete-complete"
+	IpamRoutingPolicyRegistrationStateDisableComplete  IpamRoutingPolicyRegistrationState = "disable-complete"
 )
 
 // Values returns all known values for IpamRoutingPolicyRegistrationState. Note
@@ -8427,6 +8612,7 @@ func (IpamRoutingPolicyRegistrationState) Values() []IpamRoutingPolicyRegistrati
 		"update-complete",
 		"delete-in-progress",
 		"delete-complete",
+		"disable-complete",
 	}
 }
 
@@ -9565,6 +9751,44 @@ func (MulticastSupportValue) Values() []MulticastSupportValue {
 	}
 }
 
+type MultipathResilienceMode string
+
+// Enum values for MultipathResilienceMode
+const (
+	MultipathResilienceModeAlwaysOn MultipathResilienceMode = "always-on"
+)
+
+// Values returns all known values for MultipathResilienceMode. Note that this can
+// be expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (MultipathResilienceMode) Values() []MultipathResilienceMode {
+	return []MultipathResilienceMode{
+		"always-on",
+	}
+}
+
+type MultipathResilienceStatus string
+
+// Enum values for MultipathResilienceStatus
+const (
+	MultipathResilienceStatusPending  MultipathResilienceStatus = "pending"
+	MultipathResilienceStatusEnabled  MultipathResilienceStatus = "enabled"
+	MultipathResilienceStatusDisabled MultipathResilienceStatus = "disabled"
+)
+
+// Values returns all known values for MultipathResilienceStatus. Note that this
+// can be expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (MultipathResilienceStatus) Values() []MultipathResilienceStatus {
+	return []MultipathResilienceStatus{
+		"pending",
+		"enabled",
+		"disabled",
+	}
+}
+
 type NatGatewayAddressStatus string
 
 // Enum values for NatGatewayAddressStatus
@@ -9723,6 +9947,32 @@ func (NetworkCardInterfaceType) Values() []NetworkCardInterfaceType {
 		"efa",
 		"efa-only",
 		"secondary",
+	}
+}
+
+type NetworkFirewallConnectivityType string
+
+// Enum values for NetworkFirewallConnectivityType
+const (
+	NetworkFirewallConnectivityTypeFlexible      NetworkFirewallConnectivityType = "flexible"
+	NetworkFirewallConnectivityTypeOutboundOnly  NetworkFirewallConnectivityType = "outbound-only"
+	NetworkFirewallConnectivityTypeBidirectional NetworkFirewallConnectivityType = "bidirectional"
+	NetworkFirewallConnectivityTypeExclude       NetworkFirewallConnectivityType = "exclude"
+	NetworkFirewallConnectivityTypeAzUnsupported NetworkFirewallConnectivityType = "az-unsupported"
+)
+
+// Values returns all known values for NetworkFirewallConnectivityType. Note that
+// this can be expanded in the future, and so it is only as up to date as the
+// client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (NetworkFirewallConnectivityType) Values() []NetworkFirewallConnectivityType {
+	return []NetworkFirewallConnectivityType{
+		"flexible",
+		"outbound-only",
+		"bidirectional",
+		"exclude",
+		"az-unsupported",
 	}
 }
 
@@ -10177,6 +10427,25 @@ const (
 func (PermissionGroup) Values() []PermissionGroup {
 	return []PermissionGroup{
 		"all",
+	}
+}
+
+type PermissionType string
+
+// Enum values for PermissionType
+const (
+	PermissionTypeVpcEndpoint              PermissionType = "vpc-endpoint"
+	PermissionTypeTransitGatewayAttachment PermissionType = "transit-gateway-attachment"
+)
+
+// Values returns all known values for PermissionType. Note that this can be
+// expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (PermissionType) Values() []PermissionType {
+	return []PermissionType{
+		"vpc-endpoint",
+		"transit-gateway-attachment",
 	}
 }
 
@@ -10771,6 +11040,7 @@ const (
 	ResourceTypeElasticGpu                                             ResourceType = "elastic-gpu"
 	ResourceTypeExportImageTask                                        ResourceType = "export-image-task"
 	ResourceTypeExportInstanceTask                                     ResourceType = "export-instance-task"
+	ResourceTypeFcaPolicy                                              ResourceType = "fca-policy"
 	ResourceTypeFleet                                                  ResourceType = "fleet"
 	ResourceTypeFpgaImage                                              ResourceType = "fpga-image"
 	ResourceTypeHostReservation                                        ResourceType = "host-reservation"
@@ -10870,6 +11140,7 @@ const (
 	ResourceTypeCapacityReservationCancellationQuote                   ResourceType = "capacity-reservation-cancellation-quote"
 	ResourceTypeApplicationStatusCheck                                 ResourceType = "application-status-check"
 	ResourceTypeCapacityReservationModificationQuote                   ResourceType = "capacity-reservation-modification-quote"
+	ResourceTypeMetricCategory                                         ResourceType = "metric-category"
 )
 
 // Values returns all known values for ResourceType. Note that this can be
@@ -10891,6 +11162,7 @@ func (ResourceType) Values() []ResourceType {
 		"elastic-gpu",
 		"export-image-task",
 		"export-instance-task",
+		"fca-policy",
 		"fleet",
 		"fpga-image",
 		"host-reservation",
@@ -10990,6 +11262,7 @@ func (ResourceType) Values() []ResourceType {
 		"capacity-reservation-cancellation-quote",
 		"application-status-check",
 		"capacity-reservation-modification-quote",
+		"metric-category",
 	}
 }
 
@@ -11731,10 +12004,12 @@ type ServiceManaged string
 
 // Enum values for ServiceManaged
 const (
-	ServiceManagedAlb  ServiceManaged = "alb"
-	ServiceManagedNlb  ServiceManaged = "nlb"
-	ServiceManagedRnat ServiceManaged = "rnat"
-	ServiceManagedRds  ServiceManaged = "rds"
+	ServiceManagedAlb                    ServiceManaged = "alb"
+	ServiceManagedNlb                    ServiceManaged = "nlb"
+	ServiceManagedRnat                   ServiceManaged = "rnat"
+	ServiceManagedRds                    ServiceManaged = "rds"
+	ServiceManagedLambdaNetworkConnector ServiceManaged = "lambda-network-connector"
+	ServiceManagedIgwFirewall            ServiceManaged = "igw-firewall"
 )
 
 // Values returns all known values for ServiceManaged. Note that this can be
@@ -11747,6 +12022,8 @@ func (ServiceManaged) Values() []ServiceManaged {
 		"nlb",
 		"rnat",
 		"rds",
+		"lambda-network-connector",
+		"igw-firewall",
 	}
 }
 
@@ -13120,6 +13397,46 @@ func (TransitGatewayNatRuleState) Values() []TransitGatewayNatRuleState {
 	}
 }
 
+type TransitGatewayPeeringAttachmentMultipathResilienceMode string
+
+// Enum values for TransitGatewayPeeringAttachmentMultipathResilienceMode
+const (
+	TransitGatewayPeeringAttachmentMultipathResilienceModeAlwaysOn TransitGatewayPeeringAttachmentMultipathResilienceMode = "always-on"
+)
+
+// Values returns all known values for
+// TransitGatewayPeeringAttachmentMultipathResilienceMode. Note that this can be
+// expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (TransitGatewayPeeringAttachmentMultipathResilienceMode) Values() []TransitGatewayPeeringAttachmentMultipathResilienceMode {
+	return []TransitGatewayPeeringAttachmentMultipathResilienceMode{
+		"always-on",
+	}
+}
+
+type TransitGatewayPeeringAttachmentMultipathResilienceStatus string
+
+// Enum values for TransitGatewayPeeringAttachmentMultipathResilienceStatus
+const (
+	TransitGatewayPeeringAttachmentMultipathResilienceStatusPending  TransitGatewayPeeringAttachmentMultipathResilienceStatus = "pending"
+	TransitGatewayPeeringAttachmentMultipathResilienceStatusEnabled  TransitGatewayPeeringAttachmentMultipathResilienceStatus = "enabled"
+	TransitGatewayPeeringAttachmentMultipathResilienceStatusDisabled TransitGatewayPeeringAttachmentMultipathResilienceStatus = "disabled"
+)
+
+// Values returns all known values for
+// TransitGatewayPeeringAttachmentMultipathResilienceStatus. Note that this can be
+// expanded in the future, and so it is only as up to date as the client.
+//
+// The ordering of this slice is not guaranteed to be stable across updates.
+func (TransitGatewayPeeringAttachmentMultipathResilienceStatus) Values() []TransitGatewayPeeringAttachmentMultipathResilienceStatus {
+	return []TransitGatewayPeeringAttachmentMultipathResilienceStatus{
+		"pending",
+		"enabled",
+		"disabled",
+	}
+}
+
 type TransitGatewayPolicyTableEntryState string
 
 // Enum values for TransitGatewayPolicyTableEntryState
@@ -13421,6 +13738,7 @@ const (
 	UnlimitedSupportedInstanceFamilyT3a UnlimitedSupportedInstanceFamily = "t3a"
 	UnlimitedSupportedInstanceFamilyT4g UnlimitedSupportedInstanceFamily = "t4g"
 	UnlimitedSupportedInstanceFamilyT8i UnlimitedSupportedInstanceFamily = "t8i"
+	UnlimitedSupportedInstanceFamilyT9g UnlimitedSupportedInstanceFamily = "t9g"
 )
 
 // Values returns all known values for UnlimitedSupportedInstanceFamily. Note that
@@ -13435,6 +13753,7 @@ func (UnlimitedSupportedInstanceFamily) Values() []UnlimitedSupportedInstanceFam
 		"t3a",
 		"t4g",
 		"t8i",
+		"t9g",
 	}
 }
 

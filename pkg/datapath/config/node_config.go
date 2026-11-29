@@ -36,6 +36,8 @@ type Node struct {
 	DebugTagged bool `config:"debug_tagged"`
 	// Index of the interface used to connect nodes in the cluster.
 	DirectRoutingDevIfIndex uint32 `config:"direct_routing_dev_ifindex"`
+	// Enable active connection tracking.
+	EnableActiveConnectionTracking bool `config:"enable_active_connection_tracking"`
 	// Enable BPF Host Routing.
 	EnableBPFHostRouting bool `config:"enable_bpf_host_routing"`
 	// Enable bandwidth manager.
@@ -44,6 +46,8 @@ type Node struct {
 	EnableConntrackAccounting bool `config:"enable_conntrack_accounting"`
 	// Enable drop notifications.
 	EnableDropNotify bool `config:"enable_drop_notify"`
+	// Enable egress gateway support.
+	EnableEgressGateway bool `config:"enable_egress_gateway"`
 	// Enable per endpoint routes.
 	EnableEndpointRoutes bool `config:"enable_endpoint_routes"`
 	// Enable host firewall.
@@ -83,6 +87,8 @@ type Node struct {
 	EnableTproxy bool `config:"enable_tproxy"`
 	// Enable trace notifications.
 	EnableTraceNotify bool `config:"enable_trace_notify"`
+	// Enable tunnel mode, routing over some overlay network.
+	EnableTunnelMode bool `config:"enable_tunnel_mode"`
 	// Enable Wireguard support.
 	EnableWireguard bool `config:"enable_wireguard"`
 	// Interface index of the IPv4 IPIP encapsulation device.
@@ -167,8 +173,8 @@ func NewNode() *Node {
 		false, false, false, 0x0, false, false, false, false, false,
 		false, false, false, false, false, false, false, false, false,
 		false, false, false, false, false, false, false, false, false,
-		false, 0x0, 0x0, false, 0x0, 0x0, 0x0, 0x0, cast[types.V4Addr]([]byte{0x0, 0x0, 0x0, 0x0}),
-		cast[types.V4Addr]([]byte{0x0, 0x0, 0x0, 0x0}),
+		false, false, false, false, 0x0, 0x0, false, 0x0, 0x0, 0x0,
+		0x0, cast[types.V4Addr]([]byte{0x0, 0x0, 0x0, 0x0}), cast[types.V4Addr]([]byte{0x0, 0x0, 0x0, 0x0}),
 		cast[types.IPv4SNATExclusionPrefix]([]byte{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}),
 		cast[types.V6Addr]([]byte{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}),
 		cast[types.IPv6SNATExclusionPrefix]([]byte{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}),
