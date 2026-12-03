@@ -1288,6 +1288,12 @@
             "string"
           ]
         },
+        "checkHostPortConflict": {
+          "type": [
+            "null",
+            "boolean"
+          ]
+        },
         "confFileMountPath": {
           "type": "string"
         },
@@ -6149,6 +6155,14 @@
             }
           },
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "qos": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       },
       "type": "object"

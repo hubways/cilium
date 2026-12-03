@@ -34,6 +34,7 @@ import (
 	iputil "github.com/cilium/cilium/pkg/ip"
 	k8sClient "github.com/cilium/cilium/pkg/k8s/client"
 	"github.com/cilium/cilium/pkg/kvstore"
+	"github.com/cilium/cilium/pkg/loadbalancer"
 	"github.com/cilium/cilium/pkg/logging"
 	"github.com/cilium/cilium/pkg/logging/logfields"
 	monitorAgent "github.com/cilium/cilium/pkg/monitor/agent"
@@ -84,6 +85,7 @@ type configModifyApiHandlerParams struct {
 	BandwidthConfig bandwidth.Config
 	WgConfig        wgTypes.Config
 	ConnectorConfig connector.Config
+	LBConfig        loadbalancer.Config
 	LocalNodeStore  *node.LocalNodeStore
 	NetworkDriver   networkdriverConfig.Config
 
@@ -113,6 +115,7 @@ func newConfigModifyApiHandler(params configModifyApiHandlerParams) configModify
 			bandwidthConfig: params.BandwidthConfig,
 			wgConfig:        params.WgConfig,
 			connectorConfig: params.ConnectorConfig,
+			lbConfig:        params.LBConfig,
 			localNodeStore:  params.LocalNodeStore,
 			networkDriver:   params.NetworkDriver.Enabled,
 		},
@@ -196,19 +199,15 @@ type ConfigModifyEventHandler struct {
 func (h *ConfigModifyEventHandler) datapathRegen(reasons []string) {
 	reason := strings.Join(reasons, ", ")
 
-	// We expect the policy revision to have been bumped prior to this call
-	// here. All endpoints are about to be regenerated so recompute policy
-	// for all endpoints and then trigger regeneration.
-
-	regenerationMetadata := &regeneration.ExternalRegenerationMetadata{
+	// All endpoints are about to be regenerated, so bump the policy revision,
+	// recompute policy for all identities at it, and then trigger
+	// regeneration. See BumpRevision.
+	h.computer.RecomputeIdentityPolicyForAllIdentities(h.policy.BumpRevision())
+	h.endpointManager.RegenerateAllEndpoints(&regeneration.ExternalRegenerationMetadata{
 		Reason:            regeneration.ReasonDaemonConfigUpdate,
 		Message:           reason,
 		RegenerationLevel: regeneration.RegenerateWithDatapath,
-
-		PolicyRevisionToWaitFor: h.policy.GetRevision(),
-	}
-	h.computer.RecomputeIdentityPolicyForAllIdentities(regenerationMetadata.PolicyRevisionToWaitFor)
-	h.endpointManager.RegenerateAllEndpoints(regenerationMetadata)
+	})
 }
 
 // ConfigModifyEvents are serialized by the event queue, no need for additional locking for
@@ -280,8 +279,9 @@ func (h *ConfigModifyEventHandler) configModify(params daemonapi.PatchConfigPara
 		}
 		// Most agent configuration changes require endpoint datapath regeneration,
 		// trigger datapath regeneration anyway in case we miss the regeneration
-		// due to a future change in BPF code.
-		h.triggerDatapathRegen(policyEnforcementChanged, "agent configuration update")
+		// due to a future change in BPF code. The regeneration recomputes
+		// policy, which also covers a PolicyEnforcement mode change.
+		h.datapathRegenTrigger.TriggerWithReason("agent configuration update")
 	}
 
 	resChan <- daemonapi.NewPatchConfigOK()
@@ -302,18 +302,6 @@ func (h *ConfigModifyEventHandler) changedOption(key string, value option.Option
 			h.l7Proxy.ChangeLogLevel(logging.GetSlogLevel(h.logger))
 		}
 	}
-	h.policy.BumpRevision() // force policy recalculation
-}
-
-// triggerDatapathRegen triggers datapath rewrite for every daemon's endpoint.
-// This is only called after agent configuration changes for now. Policy revision
-// needs to be increased on PolicyEnforcement mode change.
-func (h *ConfigModifyEventHandler) triggerDatapathRegen(force bool, reason string) {
-	if force {
-		h.logger.Debug("PolicyEnforcement mode changed, increasing policy revision to enforce policy recalculation")
-		h.policy.BumpRevision()
-	}
-	h.datapathRegenTrigger.TriggerWithReason(reason)
 }
 
 // ConfigModifyEvent is a wrapper around the parameters for configModify.
@@ -373,6 +361,7 @@ type getConfigHandler struct {
 	bandwidthConfig bandwidth.Config
 	wgConfig        wgTypes.Config
 	connectorConfig connector.Config
+	lbConfig        loadbalancer.Config
 	localNodeStore  *node.LocalNodeStore
 	networkDriver   bool
 }
@@ -397,10 +386,12 @@ func (h *getConfigHandler) Handle(params daemonapi.GetConfigParams) middleware.R
 		}
 	}
 
-	// Manually add fields that are behind accessors.
+	// Manually add fields from accessors and other configuration cells.
 	devs, _ := datapathTables.SelectedDevices(h.devices, h.db.ReadTxn())
 	m["Devices"] = datapathTables.DeviceNames(devs)
 	m["EnableNetworkDriver"] = h.networkDriver
+	m["NodePortMin"] = h.lbConfig.NodePortMin
+	m["NodePortMax"] = h.lbConfig.NodePortMax
 
 	spec := &models.DaemonConfigurationSpec{
 		Options:           *option.Config.Opts.GetMutableModel(),
@@ -443,6 +434,7 @@ func (h *getConfigHandler) Handle(params daemonapi.GetConfigParams) middleware.R
 		DeviceHeadroom:                      int64(h.connectorConfig.GetPodDeviceHeadroom()),
 		DeviceTailroom:                      int64(h.connectorConfig.GetPodDeviceTailroom()),
 		PacketizationLayerPMTUDMode:         h.mtuConfig.PacketizationLayerPMTUDMode(),
+		PacketizationLayerPMTUDProbeFloor:   int64(h.mtuConfig.PacketizationLayerPMTUDProbeFloor()),
 	}
 
 	cfg := &models.DaemonConfiguration{

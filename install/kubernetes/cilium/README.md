@@ -278,6 +278,7 @@ contributors across the globe, there is almost always someone available to help.
 | cni.binPath | string | `"/opt/cni/bin"` | Configure the path to the CNI binary directory on the host. |
 | cni.chainingMode | string | `nil` | Configure chaining on top of other CNI plugins. Possible values:  - none  - aws-cni  - flannel  - generic-veth  - portmap |
 | cni.chainingTarget | string | `nil` | A CNI network name in to which the Cilium plugin should be added as a chained plugin. This will cause the agent to watch for a CNI network with this network name. When it is found, this will be used as the basis for Cilium's CNI configuration file. If this is set, it assumes a chaining mode of generic-veth. As a special case, a chaining mode of aws-cni implies a chainingTarget of aws-cni. |
+| cni.checkHostPortConflict | bool | `true` | Check whether host ports requested by Pods are already in use by a host process. |
 | cni.confFileMountPath | string | `"/tmp/cni-configuration"` | Configure the path to where to mount the ConfigMap inside the agent pod. |
 | cni.confPath | string | `"/etc/cni/net.d"` | Configure the path to the CNI configuration directory on the host. |
 | cni.configMap | string | `""` | When defined, configMap will mount the provided value as ConfigMap and interpret the 'cni.configMapKey' value as CNI configuration file and write it when the agent starts up. |
@@ -1036,6 +1037,8 @@ contributors across the globe, there is almost always someone available to help.
 | prometheus.serviceMonitor.relabelings | list | `[{"action":"replace","replacement":"${1}","sourceLabels":["__meta_kubernetes_pod_node_name"],"targetLabel":"node"}]` | Relabeling configs for the ServiceMonitor cilium-agent |
 | prometheus.serviceMonitor.scrapeTimeout | string | `nil` | Timeout after which scrape is considered to be failed. |
 | prometheus.serviceMonitor.trustCRDsExist | bool | `false` | Set to `true` and helm will not check for monitoring.coreos.com/v1 CRDs before deploying |
+| qos | object | `{"enabled":false}` | Configure the QoS API |
+| qos.enabled | bool | `false` | Enable the QoS API, which installs and watches the CiliumQoSMechanism, CiliumQoSClass and CiliumQoSPolicy CRDs. |
 | rbac.admissionPolicies.agent.create | bool | `true` | create all admission policies for the Cilium agent |
 | rbac.admissionPolicies.preflight.create | bool | `true` | create all admission policies for pre-flight |
 | rbac.create | bool | `true` | Enable creation of Resource-Based Access Control configuration. |

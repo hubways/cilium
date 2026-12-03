@@ -149,10 +149,6 @@ func (h *HeaderfileWriter) writeNodeConfig(w io.Writer, cfg *config.Config, with
 
 	// --- WARNING: THIS CONFIGURATION METHOD IS DEPRECATED, SEE FUNCTION DOC ---
 
-	if option.Config.EnableIPv4 {
-		cDefinesMap["ENABLE_IPV4"] = "1"
-	}
-
 	if option.Config.EnableIPv6 {
 		cDefinesMap["ENABLE_IPV6"] = "1"
 	}
@@ -163,16 +159,6 @@ func (h *HeaderfileWriter) writeNodeConfig(w io.Writer, cfg *config.Config, with
 	if !h.kprCfg.KubeProxyReplacement && !option.Config.EnableBPFMasquerade {
 		cDefinesMap["SKIP_NODEPORT_PROGS"] = "1"
 	}
-
-	if h.kprCfg.KubeProxyReplacement {
-		// --- WARNING: THIS CONFIGURATION METHOD IS DEPRECATED, SEE FUNCTION DOC ---
-	}
-
-	// --- WARNING: THIS CONFIGURATION METHOD IS DEPRECATED, SEE FUNCTION DOC ---
-
-	// define maglev tables when loadbalancer algorith is maglev or config can
-	// be set by the Service annotation
-	cDefinesMap["LB_MAGLEV_LUT_SIZE"] = fmt.Sprintf("%d", cfg.MaglevConfig.TableSize)
 
 	// --- WARNING: THIS CONFIGURATION METHOD IS DEPRECATED, SEE FUNCTION DOC ---
 

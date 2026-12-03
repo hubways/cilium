@@ -480,7 +480,7 @@ jobs:
             --docker-password="${{ secrets.DOCKER_READ_PASSWORD }}"
 
       - name: Install Cilium CLI
-        uses: cilium/cilium-cli@506c6d8cd165e56a36ce97ed31f67c92d4ae72e1 # v0.20.3
+        uses: cilium/cilium-cli@310023494d3a086c160282fefb09580a5756b1df # main
         with:
           skip-build: ${{ env.CILIUM_CLI_SKIP_BUILD }}
           image-repo: ${{ env.CILIUM_CLI_IMAGE_REPO }}
@@ -507,6 +507,13 @@ jobs:
           path: untrusted
           sparse-checkout: |
             install/kubernetes/cilium
+
+      - name: Reject symbolic links in the chart checkout
+        run: |
+          if [[ -n "$(find untrusted -type l -print -quit)" ]]; then
+            echo "::error::Symbolic links are not allowed in the chart checkout"
+            exit 1
+          fi
 
       - name: Determine the native routing CIDR
         id: native_cidr

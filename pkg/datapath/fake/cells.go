@@ -19,7 +19,6 @@ import (
 	fakegneigh "github.com/cilium/cilium/pkg/datapath/gneigh/fake"
 	"github.com/cilium/cilium/pkg/datapath/iptables"
 	fakeiptables "github.com/cilium/cilium/pkg/datapath/iptables/fake"
-	"github.com/cilium/cilium/pkg/datapath/link"
 	"github.com/cilium/cilium/pkg/datapath/linux/bandwidth"
 	fakebandwidth "github.com/cilium/cilium/pkg/datapath/linux/bandwidth/fake"
 	"github.com/cilium/cilium/pkg/datapath/linux/bigtcp"
@@ -74,6 +73,7 @@ var Cell = cell.Module(
 		func() lxcmap.Map { return nil },
 		func() bigtcp.Config { return &fakebigtcp.Config{} },
 		func() iptables.Manager { return fakeiptables.NewManager() },
+		func() iptables.Runner { return &fakeiptables.Runner{} },
 		func() bandwidth.Manager { return &fakebandwidth.Manager{} },
 		func() ipsec.Agent { return &fakeipsec.Agent{} },
 		func() ipsec.Config { return &fakeipsec.Config{} },
@@ -106,7 +106,6 @@ var Cell = cell.Module(
 	tunnel.Cell,
 	xdp.Cell,
 	cell.Provide(fakeDevices),
-	link.Cell,
 )
 
 func fakeDevices(db *statedb.DB, devices statedb.RWTable[*tables.Device]) statedb.Table[*tables.Device] {

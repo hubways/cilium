@@ -80,6 +80,7 @@ cilium-agent [flags]
       --clustermesh-sync-timeout duration                                    Timeout waiting for the initial synchronization of information from remote clusters (default 1m0s)
       --cni-chaining-mode string                                             Enable CNI chaining with the specified plugin (default "none")
       --cni-chaining-target string                                           CNI network name into which to insert the Cilium chained configuration. Use '*' to select any network.
+      --cni-check-host-port-conflict[=true|false]                            Whether CNI ADD checks if requested host ports are already in use (default true)
       --cni-exclusive[=true|false]                                           Whether to remove other CNI configurations
       --cni-external-routing[=true|false]                                    Whether the chained CNI plugin handles routing on the node
       --cni-log-file string                                                  Path where the CNI plugin should write logs (default "/var/run/cilium/cilium-cni.log")
@@ -185,6 +186,7 @@ cilium-agent [flags]
       --enable-pmtu-discovery[=true|false]                                   Enable path MTU discovery to send ICMP fragmentation-needed replies to the client
       --enable-policy string                                                 Enable policy enforcement (default "default")
       --enable-policy-secrets-sync[=true|false]                              Enables Envoy secret sync for Secrets used in CiliumNetworkPolicy and CiliumClusterwideNetworkPolicy
+      --enable-qos[=true|false]                                              Enable the QoS API and the CiliumQoSMechanism, CiliumQoSClass and CiliumQoSPolicy CRDs
       --enable-remote-node-masquerade[=true|false]                           Masquerade packets from endpoints leaving the host destined to a remote node's ExternalIP when using BPF masquerading mode (default true)
       --enable-route-mtu-for-cni-chaining[=true|false]                       Enable route MTU for pod netns when CNI chaining is used
       --enable-sctp[=true|false]                                             Enable SCTP support (beta)
@@ -310,6 +312,7 @@ cilium-agent [flags]
       --ipsec-key-rotation-duration duration                                 Maximum duration of the IPsec key rotation. The previous key will be removed after that delay. (default 5m0s)
       --iptables-lock-timeout duration                                       Time to pass to each iptables invocation to wait for xtables lock acquisition (default 5s)
       --iptables-random-fully[=true|false]                                   Set iptables flag random-fully on masquerading rules
+      --iptables-remove-aws-rules[=true|false]                               Remove the IPv4 iptables rules installed by the AWS VPC CNI plugin on startup
       --ipv4-native-routing-cidr string                                      Allows to explicitly specify the IPv4 CIDR for native routing. When specified, Cilium assumes networking for this CIDR is preconfigured and hands traffic destined for that range to the Linux network stack without applying any SNAT. Generally speaking, specifying a native routing CIDR implies that Cilium can depend on the underlying networking stack to route packets to their destination. To offer a concrete example, if Cilium is configured to use direct routing and the Kubernetes CIDR is included in the native routing CIDR, the user must configure the routes to reach pods, either manually or by setting the auto-direct-node-routes flag.
       --ipv4-node string                                                     IPv4 address of node (default "auto")
       --ipv4-pod-subnets strings                                             List of IPv4 pod subnets to preconfigure for encryption
@@ -374,6 +377,7 @@ cilium-agent [flags]
       --nodeport-addresses strings                                           A whitelist of CIDRs to limit which IPs are used for NodePort. If not set, primary IPv4 and/or IPv6 address of each native device is used.
       --only-masquerade-default-pool[=true|false]                            When using multi-pool IPAM, only masquerade flows from the default IP pool. This will preserve source IPs for pods from non-default IP pools. Useful when combining multi-pool IPAM with BGP control plane. This option must be combined with enable-bpf-masquerade.
       --packetization-layer-pmtud-mode string                                Enables kernel packetization layer path mtu discovery on Pod netns (if empty will use host setting) (default "blackhole")
+      --packetization-layer-pmtud-probe-floor int                            Configures packetization layer path mtu discovery probe floor on Pod netns (minimum 48) (default 48)
       --policy-accounting[=true|false]                                       Maintain packet and byte counters for every policy entry (default true)
       --policy-audit-mode[=true|false]                                       Enable policy audit (non-drop) mode
       --policy-cidr-match-mode strings                                       The entities that can be selected by CIDR policy. Supported values: 'nodes', 'pods'

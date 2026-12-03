@@ -6,7 +6,6 @@ package types
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,12 +48,13 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 	tests := []struct {
 		name          string
 		mcsAPISvcSpec MCSAPIServiceSpec
-		assert        assert.ErrorAssertionFunc
+		errstr        string
+		errcontains   string
 	}{
 		{
 			name:          "empty",
 			mcsAPISvcSpec: MCSAPIServiceSpec{},
-			assert:        assert.Error,
+			errstr:        "cluster is unset",
 		},
 		{
 			name: "minimum information",
@@ -65,18 +65,16 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				SessionAffinity:         corev1.ServiceAffinityNone,
 				IPFamilies:              []corev1.IPFamily{corev1.IPv4Protocol},
 			},
-			assert: assert.NoError,
 		},
 		{
-			name: "valid default TCP port",
+			name: "valid TCP port",
 			mcsAPISvcSpec: MCSAPIServiceSpec{
 				Cluster: "foo", Namespace: "bar", Name: "qux",
 				ExportCreationTimestamp: exportTime,
 				Type:                    mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
-				Ports:      []mcsapiv1beta1.ServicePort{{Port: 80, AppProtocol: new("kubernetes.io/h2c")}},
+				Ports:      []mcsapiv1beta1.ServicePort{{Port: 80, Protocol: corev1.ProtocolTCP, AppProtocol: new("kubernetes.io/h2c")}},
 			},
-			assert: assert.NoError,
 		},
 		{
 			name: "valid named UDP port",
@@ -87,7 +85,6 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
 				Ports:      []mcsapiv1beta1.ServicePort{{Name: "http-udp", Protocol: corev1.ProtocolUDP, Port: 80}},
 			},
-			assert: assert.NoError,
 		},
 		{
 			name: "invalid port name",
@@ -98,7 +95,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
 				Ports:      []mcsapiv1beta1.ServicePort{{Name: "not.valid", Protocol: corev1.ProtocolTCP, Port: 80}},
 			},
-			assert: assert.Error,
+			errcontains: "ports[0].name: Invalid",
 		},
 		{
 			name: "invalid port protocol",
@@ -109,7 +106,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
 				Ports:      []mcsapiv1beta1.ServicePort{{Name: "http", Protocol: corev1.Protocol("ICMP"), Port: 80}},
 			},
-			assert: assert.Error,
+			errcontains: "ports[0].protocol: Unsupported",
 		},
 		{
 			name: "invalid app protocol",
@@ -118,9 +115,64 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				ExportCreationTimestamp: exportTime,
 				Type:                    mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
-				Ports:      []mcsapiv1beta1.ServicePort{{Port: 80, AppProtocol: new("bad protocol")}},
+				Ports:      []mcsapiv1beta1.ServicePort{{Port: 80, Protocol: corev1.ProtocolTCP, AppProtocol: new("bad protocol")}},
 			},
-			assert: assert.Error,
+			errcontains: "ports[0].appProtocol: Invalid",
+		},
+		{
+			name: "valid maximum port",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, Ports: []mcsapiv1beta1.ServicePort{{Port: 65535, Protocol: corev1.ProtocolTCP}},
+			},
+		},
+		{
+			name: "zero port",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, Ports: []mcsapiv1beta1.ServicePort{{Port: 0, Protocol: corev1.ProtocolTCP}},
+			},
+			errcontains: "ports[0].port: Invalid",
+		},
+		{
+			name: "out of range port",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, Ports: []mcsapiv1beta1.ServicePort{{Port: 65536, Protocol: corev1.ProtocolTCP}},
+			},
+			errcontains: "ports[0].port: Invalid",
+		},
+		{
+			name: "valid multiple named ports",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
+				Ports:      []mcsapiv1beta1.ServicePort{{Name: "http", Protocol: corev1.ProtocolTCP, Port: 80}, {Name: "metrics", Protocol: corev1.ProtocolTCP, Port: 81}},
+			},
+		},
+		{
+			name: "unnamed port among multiple ports",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
+				Ports:      []mcsapiv1beta1.ServicePort{{Name: "http", Protocol: corev1.ProtocolTCP, Port: 80}, {Protocol: corev1.ProtocolTCP, Port: 81}},
+			},
+			errcontains: "ports[1].name: Required",
+		},
+		{
+			name: "duplicate port name",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
+				Ports:      []mcsapiv1beta1.ServicePort{{Name: "http", Protocol: corev1.ProtocolTCP, Port: 80}, {Name: "http", Protocol: corev1.ProtocolTCP, Port: 81}},
+			},
+			errcontains: "ports[1].name: Duplicate",
 		},
 		{
 			name: "invalid service name syntax",
@@ -130,7 +182,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Type:                    mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
 			},
-			assert: assert.Error,
+			errcontains: "invalid service name",
 		},
 		{
 			name: "invalid namespace syntax",
@@ -140,7 +192,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Type:                    mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
 				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
 			},
-			assert: assert.Error,
+			errcontains: "invalid namespace",
 		},
 		{
 			name: "empty IP families",
@@ -150,7 +202,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Type:                    mcsapiv1beta1.ClusterSetIP,
 				SessionAffinity:         corev1.ServiceAffinityNone,
 			},
-			assert: assert.Error,
+			errstr: "ipFamilies is unset",
 		},
 		{
 			name: "unknown IP family",
@@ -161,7 +213,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				SessionAffinity:         corev1.ServiceAffinityNone,
 				IPFamilies:              []corev1.IPFamily{"invalid"},
 			},
-			assert: assert.Error,
+			errstr: "ipFamilies have an unknown family: invalid",
 		},
 		{
 			name: "duplicated IP family",
@@ -172,7 +224,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				SessionAffinity:         corev1.ServiceAffinityNone,
 				IPFamilies:              []corev1.IPFamily{corev1.IPv4Protocol, corev1.IPv4Protocol},
 			},
-			assert: assert.Error,
+			errstr: "ipFamilies contain duplicate families",
 		},
 		{
 			name: "invalid exportCreationTimestamp",
@@ -181,7 +233,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Type:            mcsapiv1beta1.ClusterSetIP,
 				SessionAffinity: corev1.ServiceAffinityNone,
 			},
-			assert: assert.Error,
+			errstr: "exportCreationTimestamp is unset",
 		},
 		{
 			name: "invalid type",
@@ -189,8 +241,9 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Cluster: "foo", Namespace: "bar", Name: "qux",
 				ExportCreationTimestamp: exportTime,
 				SessionAffinity:         corev1.ServiceAffinityNone,
+				IPFamilies:              []corev1.IPFamily{corev1.IPv4Protocol},
 			},
-			assert: assert.Error,
+			errstr: "type is unknown: ",
 		},
 		{
 			name: "invalid session affinity",
@@ -198,8 +251,9 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Cluster: "foo", Namespace: "bar", Name: "qux",
 				ExportCreationTimestamp: exportTime,
 				Type:                    mcsapiv1beta1.ClusterSetIP,
+				IPFamilies:              []corev1.IPFamily{corev1.IPv4Protocol},
 			},
-			assert: assert.Error,
+			errstr: "session affinity is unknown: ",
 		},
 		{
 			name: "invalid name",
@@ -208,7 +262,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				ExportCreationTimestamp: exportTime,
 				Type:                    mcsapiv1beta1.ClusterSetIP,
 			},
-			assert: assert.Error,
+			errstr: "name is unset",
 		},
 		{
 			name: "invalid namespace",
@@ -218,7 +272,7 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Type:                    mcsapiv1beta1.ClusterSetIP,
 				SessionAffinity:         corev1.ServiceAffinityNone,
 			},
-			assert: assert.Error,
+			errstr: "namespace is unset",
 		},
 		{
 			name: "invalid cluster",
@@ -228,13 +282,98 @@ func TestMCSAPIServiceSpecValidate(t *testing.T) {
 				Type:                    mcsapiv1beta1.ClusterSetIP,
 				SessionAffinity:         corev1.ServiceAffinityNone,
 			},
-			assert: assert.Error,
+			errstr: "cluster is unset",
+		},
+		{
+			name: "valid metadata",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
+				Labels:     map[string]string{"example.com/key": "value"}, Annotations: map[string]string{"example.com/key": "value"},
+			},
+		},
+		{
+			name: "invalid label",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, Labels: map[string]string{"bad key": "value"},
+			},
+			errcontains: "invalid labels",
+		},
+		{
+			name: "invalid annotation",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol}, Annotations: map[string]string{"bad key": "value"},
+			},
+			errcontains: "invalid annotations",
+		},
+		{
+			name: "valid client IP timeout",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityClientIP,
+				IPFamilies:            []corev1.IPFamily{corev1.IPv4Protocol},
+				SessionAffinityConfig: &corev1.SessionAffinityConfig{ClientIP: &corev1.ClientIPConfig{TimeoutSeconds: new(int32(86400))}},
+			},
+		},
+		{
+			name: "client IP affinity without config",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityClientIP,
+				IPFamilies: []corev1.IPFamily{corev1.IPv4Protocol},
+			},
+			errstr: "sessionAffinityConfig is required when session affinity is ClientIP",
+		},
+		{
+			name: "no affinity with empty config",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityNone,
+				IPFamilies:            []corev1.IPFamily{corev1.IPv4Protocol},
+				SessionAffinityConfig: &corev1.SessionAffinityConfig{},
+			},
+			errstr: "sessionAffinityConfig must not be set when session affinity is None",
+		},
+		{
+			name: "zero client IP timeout",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityClientIP,
+				IPFamilies:            []corev1.IPFamily{corev1.IPv4Protocol},
+				SessionAffinityConfig: &corev1.SessionAffinityConfig{ClientIP: &corev1.ClientIPConfig{TimeoutSeconds: new(int32(0))}},
+			},
+			errcontains: "invalid session affinity timeout 0",
+		},
+		{
+			name: "excessive client IP timeout",
+			mcsAPISvcSpec: MCSAPIServiceSpec{
+				Cluster: "foo", Namespace: "bar", Name: "qux", ExportCreationTimestamp: exportTime,
+				Type: mcsapiv1beta1.ClusterSetIP, SessionAffinity: corev1.ServiceAffinityClientIP,
+				IPFamilies:            []corev1.IPFamily{corev1.IPv4Protocol},
+				SessionAffinityConfig: &corev1.SessionAffinityConfig{ClientIP: &corev1.ClientIPConfig{TimeoutSeconds: new(int32(86401))}},
+			},
+			errcontains: "invalid session affinity timeout 86401",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.assert(t, tt.mcsAPISvcSpec.validate())
+			err := tt.mcsAPISvcSpec.validate()
+			if tt.errstr != "" {
+				require.EqualError(t, err, tt.errstr)
+				return
+			}
+			if tt.errcontains != "" {
+				require.ErrorContains(t, err, tt.errcontains)
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

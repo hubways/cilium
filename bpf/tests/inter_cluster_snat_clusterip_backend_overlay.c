@@ -10,17 +10,13 @@
  * Datapath configurations
  */
 
-/* Set dummy ifindex for tunnel device */
-#define ENCAP_IFINDEX 1
-
 /* Overlapping PodCIDR is only supported for IPv4 for now */
-#define ENABLE_IPV4 1
 
 /* Cluster-aware addressing is mandatory for overlapping PodCIDR support */
 #define ENABLE_CLUSTER_AWARE_ADDRESSING		1
 
 /* Inter-cluster SNAT is mandatory for overlapping PodCIDR support for now */
-#define ENABLE_INTER_CLUSTER_SNAT
+#define ENABLE_INTER_CLUSTER_SNAT 1
 
 /* Import map definitions and some default values and set port ranges to have
  * deterministic source port selection
@@ -91,6 +87,9 @@ ASSIGN_CONFIG(bool, enable_nodeport, true)
 
 /* Overlapping PodCIDR depends on tunnel */
 ASSIGN_CONFIG(bool, enable_tunnel_mode, true)
+
+/* Set dummy ifindex for tunnel device */
+ASSIGN_CONFIG(__u32, encap_ifindex, 1)
 
 #include "lib/endpoint.h"
 

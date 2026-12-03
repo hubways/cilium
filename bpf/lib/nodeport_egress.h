@@ -326,7 +326,7 @@ nodeport_has_nat_conflict_ipv4(const struct __ctx_buff *ctx __maybe_unused,
 }
 
 static __always_inline int nodeport_snat_fwd_ipv4(struct __ctx_buff *ctx,
-						  __u32 cluster_id __maybe_unused,
+						  __u32 cluster_id,
 						  __be32 *saddr,
 						  struct trace_ctx *trace,
 						  __s8 *ext_err)
@@ -344,9 +344,8 @@ static __always_inline int nodeport_snat_fwd_ipv4(struct __ctx_buff *ctx,
 
 	args = AUX(snat_v4_args);
 	select_nat_port_range_ipv4(&args->target);
-#if defined(ENABLE_CLUSTER_AWARE_ADDRESSING) && defined(ENABLE_INTER_CLUSTER_SNAT)
-	args->target.cluster_id = cluster_id,
-#endif
+	if (ENABLE_CLUSTER_AWARE_ADDRESSING && ENABLE_INTER_CLUSTER_SNAT)
+		args->target.cluster_id = cluster_id;
 
 	snat_v4_init_tuple(ip4, NAT_DIR_EGRESS, &args->tuple);
 	l4_off = ETH_HLEN + ipv4_hdrlen(ip4);
@@ -377,8 +376,8 @@ static __always_inline int nodeport_snat_fwd_ipv4(struct __ctx_buff *ctx,
 		goto apply_snat;
 
 	ret = NAT_PUNT_TO_STACK;
-#if defined(ENABLE_CLUSTER_AWARE_ADDRESSING) && defined(ENABLE_INTER_CLUSTER_SNAT)
-	if (CONFIG(enable_tunnel_mode) && is_defined(IS_BPF_OVERLAY) &&
+	if (ENABLE_CLUSTER_AWARE_ADDRESSING && ENABLE_INTER_CLUSTER_SNAT &&
+	    CONFIG(enable_tunnel_mode) && is_defined(IS_BPF_OVERLAY) &&
 	    args->target.cluster_id != 0 &&
 	    args->target.cluster_id != CONFIG(cluster_id)) {
 		args->target.addr = CONFIG(ipv4_inter_cluster_snat).be32;
@@ -386,7 +385,6 @@ static __always_inline int nodeport_snat_fwd_ipv4(struct __ctx_buff *ctx,
 
 		ret = NAT_NEEDED;
 	}
-#endif
 
 #if defined(IS_BPF_HOST)
 	if (CONFIG(enable_masquerade_ipv4))
@@ -568,8 +566,7 @@ __handle_nat_fwd_ipv4(struct __ctx_buff *ctx, __u32 cluster_id __maybe_unused,
 
 	if ((!CONFIG(dsr_cfg).enable || CONFIG(dsr_cfg).enable_by_user ||
 	     CONFIG(enable_masquerade_ipv4) ||
-	     (is_defined(ENABLE_CLUSTER_AWARE_ADDRESSING) &&
-	      is_defined(ENABLE_INTER_CLUSTER_SNAT))) && !snat_done) {
+	     (ENABLE_CLUSTER_AWARE_ADDRESSING && ENABLE_INTER_CLUSTER_SNAT)) && !snat_done) {
 		ctx_store_meta(ctx, CB_CLUSTER_ID_EGRESS, cluster_id);
 		ctx_store_meta(ctx, CB_SRC_LABEL, src_id);
 		ret = tail_call_internal(ctx, CILIUM_CALL_IPV4_NODEPORT_SNAT_FWD, ext_err);
@@ -633,7 +630,7 @@ lb_handle_health(struct __ctx_buff *ctx __maybe_unused, __be16 proto)
 		struct lb4_health *val;
 		int flags = 0;
 
-		if (!is_defined(ENABLE_IPV4) || CONFIG(dsr_cfg).dispatch_mode != DSR_DISPATCH_IPIP)
+		if (!CONFIG(enable_ipv4) || CONFIG(dsr_cfg).dispatch_mode != DSR_DISPATCH_IPIP)
 			return CTX_ACT_OK;
 
 		key = get_socket_cookie(ctx);
@@ -702,9 +699,9 @@ handle_nat_fwd(struct __ctx_buff *ctx, __u32 cluster_id, __u32 src_id,
 	       __be16 proto, bool revdnat_only, struct trace_ctx *trace __maybe_unused,
 		   __s8 *ext_err __maybe_unused)
 {
-	bool use_tailcall = (is_defined(ENABLE_IPV4) && is_defined(ENABLE_IPV6)) ||
+	bool use_tailcall = (CONFIG(enable_ipv4) && is_defined(ENABLE_IPV6)) ||
 			    (CONFIG(enable_host_firewall) && is_defined(IS_BPF_HOST)) ||
-			    (is_defined(ENABLE_CLUSTER_AWARE_ADDRESSING) && is_defined(ENABLE_INTER_CLUSTER_SNAT)) ||
+			    (ENABLE_CLUSTER_AWARE_ADDRESSING && ENABLE_INTER_CLUSTER_SNAT) ||
 			    (ENABLE_EGRESS_GATEWAY_COMMON && is_defined(IS_BPF_HOST));
 	int ret = CTX_ACT_OK;
 	__u32 cb_nat_flags = 0;
@@ -720,7 +717,7 @@ handle_nat_fwd(struct __ctx_buff *ctx, __u32 cluster_id, __u32 src_id,
 
 	switch (proto) {
 	case bpf_htons(ETH_P_IP):
-		if (is_defined(ENABLE_IPV4)) {
+		if (CONFIG(enable_ipv4)) {
 			if (use_tailcall)
 				ret = tail_call_internal(ctx, CILIUM_CALL_IPV4_NODEPORT_NAT_FWD,
 							 ext_err);

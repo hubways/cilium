@@ -8,10 +8,12 @@ import (
 	"iter"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cilium/hive/hivetest"
 	cilium "github.com/cilium/proxy/go/cilium/api"
+	envoy_config_cluster "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	envoy_config_core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	envoy_config_listener "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	envoy_config_route "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
@@ -25,6 +27,7 @@ import (
 	"github.com/cilium/cilium/pkg/completion"
 	"github.com/cilium/cilium/pkg/crypto/certificatemanager"
 	"github.com/cilium/cilium/pkg/endpoint/regeneration"
+	"github.com/cilium/cilium/pkg/endpointstate"
 	envoypolicy "github.com/cilium/cilium/pkg/envoy/policy"
 	"github.com/cilium/cilium/pkg/envoy/test"
 	"github.com/cilium/cilium/pkg/envoy/xds"
@@ -37,6 +40,7 @@ import (
 	"github.com/cilium/cilium/pkg/policy/api"
 	"github.com/cilium/cilium/pkg/policy/types"
 	policyTypes "github.com/cilium/cilium/pkg/policy/types"
+	"github.com/cilium/cilium/pkg/promise"
 	syncnames "github.com/cilium/cilium/pkg/secretsync/names"
 	testpolicy "github.com/cilium/cilium/pkg/testutils/policy"
 	ciliumTypes "github.com/cilium/cilium/pkg/types"
@@ -2662,6 +2666,23 @@ func (m *recordingAckingResourceMutator) Delete(
 
 func (*recordingAckingResourceMutator) CancelCompletions(string) {}
 
+func TestLegacyXDSInitializesResourcesBeforeServing(t *testing.T) {
+	_, restorer := promise.New[endpointstate.Restorer]()
+	server := newXDSServer(hivetest.Logger(t), restorer, nil, newLocalEndpointStore(),
+		xdsServerConfig{metrics: noopXDSMetrics{}}, certificatemanager.NewMockSecretManagerInline())
+	initial := xds.NewResources()
+	initial.Listeners["listener"] = testListenerWithPorts(8080)
+	initial.Clusters["cluster"] = &envoy_config_cluster.Cluster{Name: "cluster"}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	require.NoError(t, server.UpdateEnvoyResources(ctx, xds.NewResources(), initial, nil))
+	for _, typeURL := range []string{ClusterTypeURL, ListenerTypeURL} {
+		resources := server.resourceConfig[typeURL].Source.GetResources(typeURL, 0, nil)
+		require.Len(t, resources.VersionedResources, 1)
+	}
+}
+
 func TestUpdateEnvoyResourcesRecreatesListenerOnAddressChange(t *testing.T) {
 	rejection := &xds.ProxyError{Err: xds.ErrNackReceived, Detail: "invalid listener"}
 	tests := []struct {
@@ -2739,6 +2760,53 @@ func TestUpdateEnvoyResourcesRecreatesListenerOnAddressChange(t *testing.T) {
 			} else {
 				assert.Equal(t, tt.operations, mutator.operations)
 			}
+		})
+	}
+}
+
+func TestLegacyDeleteEnvoyResources(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		wait bool
+	}{
+		{name: "without a WaitGroup"},
+		{name: "caller waits for ACK", wait: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server := newTestXDSServer(t)
+				listener := testListenerWithPorts(8080)
+				server.upsertListener(listener.Name, listener, nil)
+				lds := server.resourceConfig[ListenerTypeURL]
+				require.Len(t, lds.Source.GetResources(ListenerTypeURL, 0, nil).VersionedResources, 1)
+
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				var wg *completion.WaitGroup
+				if tt.wait {
+					wg = completion.NewWaitGroup(ctx)
+					defer wg.Cancel()
+				}
+				resources := xds.Resources{Listeners: map[string]*envoy_config_listener.Listener{listener.Name: listener}}
+				require.NoError(t, server.DeleteEnvoyResources(ctx, resources, wg))
+				require.NoError(t, ctx.Err())
+
+				if wg != nil {
+					done := make(chan error, 1)
+					go func() { done <- wg.Wait() }()
+					synctest.Wait()
+					select {
+					case err := <-done:
+						t.Fatalf("Wait returned before the LDS ACK: %v", err)
+					default:
+					}
+
+					version := lds.Source.GetResources(ListenerTypeURL, 0, nil).Version
+					lds.AckObserver.HandleResourceVersionAck("127.0.0.1", version, version, false, "", ListenerTypeURL, nil)
+					require.NoError(t, <-done)
+				}
+				require.Empty(t, lds.Source.GetResources(ListenerTypeURL, 0, nil).VersionedResources)
+			})
 		})
 	}
 }

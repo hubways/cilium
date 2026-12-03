@@ -36,12 +36,8 @@
 #define ENABLE_EGRESS_GATEWAY_COMMON (CONFIG(enable_egress_gateway))
 #endif
 
-#ifndef ENCAP_IFINDEX
-#define ENCAP_IFINDEX 0
-#endif
-
 /* TUNNEL_MODE needs the encapsulation helpers guarded by HAVE_ENCAP. */
-#define HAVE_ENCAP ((ENCAP_IFINDEX != 0) || ENABLE_EGRESS_GATEWAY_COMMON || \
+#define HAVE_ENCAP ((CONFIG(encap_ifindex) != 0) || ENABLE_EGRESS_GATEWAY_COMMON || \
 	CONFIG(enable_tunnel_mode) || \
 	(CONFIG(dsr_cfg).dispatch_mode == DSR_DISPATCH_GENEVE))
 
@@ -364,3 +360,11 @@ struct lb4_reverse_nat {
 #define TUNNEL_KEY_WITHOUT_SRC_IP offsetof(struct bpf_tunnel_key, local_ipv4)
 
 #include "overloadable.h"
+
+#ifndef ENABLE_CLUSTER_AWARE_ADDRESSING
+#define ENABLE_CLUSTER_AWARE_ADDRESSING 0
+#endif
+
+#ifndef ENABLE_INTER_CLUSTER_SNAT
+#define ENABLE_INTER_CLUSTER_SNAT 0
+#endif

@@ -279,6 +279,7 @@ func concurrentTests(connTests []*check.ConnectivityTest) error {
 		clusterEntityMultiCluster{},
 		hostEntityEgress{},
 		hostEntityIngress{},
+		hostPortCNIConflict{},
 		echoIngress{},
 		echoIngressFromOutside{},
 		echoIngressKnp{},
@@ -364,6 +365,7 @@ func sequentialTests(ct *check.ConnectivityTest) error {
 		clientEgressL7TlsHeaders{},
 		egresstoSpecificNamespace{},
 		ingressfromSpecificNamespace{},
+		networkDriverDummy{},
 	}
 	return injectTests(tests, ct)
 }

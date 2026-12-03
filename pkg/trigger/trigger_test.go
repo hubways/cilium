@@ -4,7 +4,9 @@
 package trigger
 
 import (
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -44,8 +46,7 @@ func TestMinInterval(t *testing.T) {
 			triggered++
 			mutex.Unlock()
 		},
-		MinInterval:   time.Millisecond * 500,
-		sleepInterval: time.Millisecond,
+		MinInterval: time.Millisecond * 500,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, tr)
@@ -76,7 +77,6 @@ func TestLongTrigger(t *testing.T) {
 			mutex.Unlock()
 			time.Sleep(time.Second)
 		},
-		sleepInterval: time.Millisecond,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, tr)
@@ -92,6 +92,50 @@ func TestLongTrigger(t *testing.T) {
 	require.Equal(t, 1, triggeredCopy)
 
 	tr.Shutdown()
+}
+
+// TestTriggerDuringMinInterval checks that triggers arriving while the waiter
+// sleeps to respect MinInterval are folded into the delayed run, and do not
+// schedule another run once it completes.
+func TestTriggerDuringMinInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const minInterval = time.Second
+
+		var (
+			mutex lock.Mutex
+			runs  [][]string
+		)
+		tr, err := NewTrigger(Parameters{
+			TriggerFunc: func(reasons []string) {
+				slices.Sort(reasons)
+				mutex.Lock()
+				runs = append(runs, reasons)
+				mutex.Unlock()
+			},
+			MinInterval: minInterval,
+		})
+		require.NoError(t, err)
+		defer tr.Shutdown()
+
+		// The first trigger runs right away.
+		tr.TriggerWithReason("a")
+		synctest.Wait()
+
+		// The second one makes the waiter sleep for MinInterval, and the
+		// third one arrives during that sleep.
+		tr.TriggerWithReason("b")
+		synctest.Wait()
+		tr.TriggerWithReason("c")
+
+		// Leave enough time for the delayed run, and for another one after
+		// a further MinInterval if the third trigger scheduled it.
+		time.Sleep(3 * minInterval)
+		synctest.Wait()
+
+		mutex.Lock()
+		defer mutex.Unlock()
+		require.Equal(t, [][]string{{"a"}, {"b", "c"}}, runs)
+	})
 }
 
 func TestShutdownFunc(t *testing.T) {
@@ -119,18 +163,47 @@ func TestShutdownFunc(t *testing.T) {
 	}
 }
 
-func BenchmarkUntriggeredTrigger(b *testing.B) {
-	b.ReportAllocs()
-
-	for b.Loop() {
+// TestShutdownDuringMinInterval checks that a shutdown while the waiter sleeps
+// to respect MinInterval completes right away, without running TriggerFunc for
+// the pending trigger.
+func TestShutdownDuringMinInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			mutex      lock.Mutex
+			runs       [][]string
+			shutdownAt time.Time
+		)
 		tr, err := NewTrigger(Parameters{
-			TriggerFunc:   func(reasons []string) {},
-			ShutdownFunc:  func() {},
-			sleepInterval: time.Millisecond,
+			TriggerFunc: func(reasons []string) {
+				mutex.Lock()
+				runs = append(runs, reasons)
+				mutex.Unlock()
+			},
+			ShutdownFunc: func() {
+				mutex.Lock()
+				shutdownAt = time.Now()
+				mutex.Unlock()
+			},
+			MinInterval: time.Minute,
 		})
-		require.NoError(b, err)
+		require.NoError(t, err)
 
-		time.Sleep(time.Millisecond * 50)
+		// The first trigger runs right away.
+		tr.TriggerWithReason("a")
+		synctest.Wait()
+
+		// The second one makes the waiter sleep for MinInterval.
+		tr.TriggerWithReason("b")
+		synctest.Wait()
+
+		start := time.Now()
 		tr.Shutdown()
-	}
+		synctest.Wait()
+
+		mutex.Lock()
+		defer mutex.Unlock()
+		require.Equal(t, [][]string{{"a"}}, runs)
+		require.False(t, shutdownAt.IsZero(), "shutdown func not called")
+		require.Equal(t, start, shutdownAt, "shutdown waited for MinInterval")
+	})
 }

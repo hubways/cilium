@@ -124,6 +124,12 @@ type Map struct {
 	group string
 }
 
+// NonPrefixedMapName returns the map name without the Cilium metrics namespace
+// prefix.
+func NonPrefixedMapName(name string) string {
+	return strings.TrimPrefix(name, metrics.Namespace+"_")
+}
+
 func (m *Map) Type() ebpf.MapType {
 	if m.m != nil {
 		return m.m.Type()
@@ -334,7 +340,7 @@ func (m *Map) commonName() string {
 }
 
 func (m *Map) NonPrefixedName() string {
-	return strings.TrimPrefix(m.name, metrics.Namespace+"_")
+	return NonPrefixedMapName(m.name)
 }
 
 // scheduleErrorResolver schedules a periodic resolver controller that scans
@@ -1335,6 +1341,14 @@ func (m *Map) LookupInto(key MapKey, value MapValue) error {
 }
 
 func (m *Map) Update(key MapKey, value MapValue) error {
+	return m.update(key, value, ebpf.UpdateAny)
+}
+
+func (m *Map) UpdateNoExist(key MapKey, value MapValue) error {
+	return m.update(key, value, ebpf.UpdateNoExist)
+}
+
+func (m *Map) update(key MapKey, value MapValue, flags ebpf.MapUpdateFlags) error {
 	var err error
 
 	m.lock.Lock()
@@ -1378,7 +1392,7 @@ func (m *Map) Update(key MapKey, value MapValue) error {
 		return err
 	}
 
-	err = m.m.Update(key, value, ebpf.UpdateAny)
+	err = m.m.Update(key, value, flags)
 
 	if metrics.BPFMapOps.IsEnabled() {
 		metrics.BPFMapOps.WithLabelValues(m.commonName(), metricOpUpdate, metrics.Error2Outcome(err)).Inc()

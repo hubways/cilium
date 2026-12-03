@@ -49,7 +49,7 @@ const (
 	RuntimePath = "/var/run/cilium"
 
 	// RuntimePathRights are the default access rights of the RuntimePath directory
-	RuntimePathRights = 0o775
+	RuntimePathRights = 0o770
 
 	// StateDirRights are the default access rights of the state directory
 	StateDirRights = 0o770
@@ -108,6 +108,12 @@ const (
 
 	// DefaultCgroupRoot is the default path where cilium cgroup2 should be mounted
 	DefaultCgroupRoot = "/run/cilium/cgroupv2"
+
+	// SysctlConfDir is the default sysctl config directory that cilium-sysctlfix writes to
+	SysctlConfDir = "/etc/sysctl.d"
+
+	// SysctlConfFile is the default name of the sysctl config file written by cilium-sysctlfix
+	SysctlConfFile = "99-zzz-override_cilium.conf"
 
 	// FQDNRegexCompileLRUSize defines the maximum size for the FQDN regex
 	// compilation LRU used by the DNS proxy and policy validation.

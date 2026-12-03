@@ -112,7 +112,7 @@ jobs:
   installation-and-connectivity:
     needs: [wait-for-images]
     name: Installation and Connectivity Test
-    runs-on: ${{ vars.UBUNTU_2604_4CPU_16GB || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.UBUNTU_2604_AMD64_4CPU_16GB || 'ubuntu-26.04' }}
     timeout-minutes: 60
     env:
       job_name: "Installation and Connectivity Test"
@@ -517,7 +517,7 @@ jobs:
           echo flags=${FLAGS} >> $GITHUB_OUTPUT
 
       - name: Install Cilium CLI
-        uses: cilium/cilium-cli@506c6d8cd165e56a36ce97ed31f67c92d4ae72e1 # v0.20.3
+        uses: cilium/cilium-cli@310023494d3a086c160282fefb09580a5756b1df # main
         with:
           skip-build: ${{ env.CILIUM_CLI_SKIP_BUILD }}
           image-repo: ${{ env.CILIUM_CLI_IMAGE_REPO }}
@@ -598,10 +598,13 @@ jobs:
               secretName: cilium-root-ca
           EOF
 
+          CRD_URL="https://github.com/cert-manager/cert-manager/releases/download/${{ env.CERT_MANAGER_VERSION }}/cert-manager.crds.yaml"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+            -o "${RUNNER_TEMP}/cert-manager.crds.yaml" "$CRD_URL"
+
           for ctx in ${{ env.contextName1 }} ${{ env.contextName2 }}; do
             # Install the cert-manager CRDs
-            CRD_URL="https://github.com/cert-manager/cert-manager/releases/download/${{ env.CERT_MANAGER_VERSION }}/cert-manager.crds.yaml"
-            kubectl --context $ctx apply -f $CRD_URL
+            kubectl --context "$ctx" apply -f "${RUNNER_TEMP}/cert-manager.crds.yaml"
 
             # Wait for the CRDs to have been processed by the Kubernetes API Server.
             kubectl --context $ctx wait --for condition=established --timeout=1m crds --all

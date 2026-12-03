@@ -8,24 +8,14 @@ BPF = bpf_lxc.o bpf_overlay.o bpf_sock.o bpf_host.o bpf_wireguard.o bpf_xdp.o $(
 
 KERNEL ?= netnext
 
-BPF_SIMPLE_OPTIONS ?= \
-	-DENABLE_IPV4=1 -DENABLE_IPV6=1
+BPF_SIMPLE_OPTIONS ?= -DENABLE_IPV6=1
 
 # The following option combinations are compile tested
-LB_OPTIONS = \
-	-DENABLE_IPV4: \
-	-DENABLE_IPV4:-DENCAP_IFINDEX: \
-	-DENABLE_IPV6: \
-	-DENABLE_IPV6:-DENCAP_IFINDEX: \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX: \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX:-DENABLE_EGRESS_GATEWAY: \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX:-DENABLE_EGRESS_GATEWAY_COMMON: 
+LB_OPTIONS = -DENABLE_IPV6
 
 # These options are intended to max out the BPF program complexity. it is load
 # tested as well.
-MAX_BASE_OPTIONS = -DENABLE_IPV4=1 -DENABLE_IPV6=1 \
-	-DENABLE_CLUSTER_AWARE_ADDRESSING=1 -DENABLE_INTER_CLUSTER_SNAT=1 \
-	-DENCAP_IFINDEX=1
+MAX_BASE_OPTIONS = -DENABLE_IPV6=1
 
 ifndef MAX_LB_OPTIONS
 MAX_LB_OPTIONS = $(MAX_BASE_OPTIONS)
@@ -35,11 +25,7 @@ ifndef MAX_OVERLAY_OPTIONS
 MAX_OVERLAY_OPTIONS = $(MAX_BASE_OPTIONS)
 endif
 
-HOST_OPTIONS = $(LXC_OPTIONS) \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX: \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX:-DENABLE_CLUSTER_AWARE_ADDRESSING:-DENABLE_INTER_CLUSTER_SNAT: \
-	-DENABLE_IPV6:-DENCAP_IFINDEX: \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX
+HOST_OPTIONS = $(LXC_OPTIONS) -DENABLE_IPV6
 
 ifndef MAX_HOST_OPTIONS
 MAX_HOST_OPTIONS = $(MAX_BASE_OPTIONS)
@@ -52,22 +38,15 @@ MAX_WIREGUARD_OPTIONS = $(MAX_BASE_OPTIONS)
 endif
 
 XDP_OPTIONS = $(LB_OPTIONS) \
-	-DENABLE_IPV4:-DENABLE_IPV6:-DFROM_HOST: \
-	-DENABLE_IPV4:-DENABLE_IPV6: 
+	-DENABLE_IPV6:-DFROM_HOST: \
+	-DENABLE_IPV6:
 
 ifndef MAX_XDP_OPTIONS
 MAX_XDP_OPTIONS = $(MAX_BASE_OPTIONS)
 endif
 
 # The following option combinations are compile tested
-LXC_OPTIONS = \
-	 -DENABLE_IPV4: \
-	 -DENABLE_IPV6: \
-	 -DENABLE_IPV4:-DENABLE_IPV6: \
-	 -DENABLE_IPV4:-DENCAP_IFINDEX: \
-	 -DENABLE_IPV6:-DENCAP_IFINDEX: \
-	 -DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX: \
-	 -DENABLE_IPV4:-DENABLE_IPV6:-DENCAP_IFINDEX:
+LXC_OPTIONS = -DENABLE_IPV6:
 
 # These options are intended to max out the BPF program complexity. it is load
 # tested as well.
@@ -143,19 +122,19 @@ bpf_overlay.o:: bpf_overlay.c $(LIB)
 	@$(ECHO_CC)
 	$(QUIET) ${CLANG} ${MAX_OVERLAY_OPTIONS} ${CLANG_FLAGS} -c $< -o $@
 
-$(foreach OPTS,$(LB_OPTIONS),$(eval $(call PERMUTATION_template,bpf_overlay.o,$(OPTS) -DENCAP_IFINDEX=1)))
+$(foreach OPTS,$(LB_OPTIONS),$(eval $(call PERMUTATION_template,bpf_overlay.o,$(OPTS))))
 
 bpf_host.o:: bpf_host.c $(LIB)
 	@$(ECHO_CC)
 	$(QUIET) ${CLANG} ${MAX_HOST_OPTIONS} ${CLANG_FLAGS} -c $< -o $@
 
-$(foreach OPTS,$(HOST_OPTIONS),$(eval $(call PERMUTATION_template,bpf_host.o,$(OPTS) -DENCAP_IFINDEX=1)))
+$(foreach OPTS,$(HOST_OPTIONS),$(eval $(call PERMUTATION_template,bpf_host.o,$(OPTS))))
 
 bpf_wireguard.o:: bpf_wireguard.c $(LIB)
 	@$(ECHO_CC)
 	$(QUIET) ${CLANG} ${MAX_WIREGUARD_OPTIONS} ${CLANG_FLAGS} -c $< -o $@
 
-$(foreach OPTS,$(WIREGUARD_OPTIONS),$(eval $(call PERMUTATION_template,bpf_wireguard.o,$(OPTS) -DENCAP_IFINDEX=1)))
+$(foreach OPTS,$(WIREGUARD_OPTIONS),$(eval $(call PERMUTATION_template,bpf_wireguard.o,$(OPTS))))
 
 bpf_xdp.o:: bpf_xdp.c $(LIB)
 	@$(ECHO_CC)

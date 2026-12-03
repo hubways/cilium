@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"unsafe"
 
 	ciliumebpf "github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
@@ -16,22 +15,14 @@ import (
 
 	"github.com/cilium/cilium/pkg/bpf"
 	"github.com/cilium/cilium/pkg/datapath/linux/probes"
+	datapathmaps "github.com/cilium/cilium/pkg/datapath/maps"
 	"github.com/cilium/cilium/pkg/ebpf"
+	"github.com/cilium/cilium/pkg/maps/registry"
 )
 
 // compile time checks
 var _ GroupV4Map = (*GroupV4OuterMap)(nil)
 var _ SubscriberV4Map = (*SubscriberV4InnerMap)(nil)
-
-const (
-	// Pinned outer map name which signals the existence of a multicast group
-	// in the control plane.
-	GroupOuter4MapName = "cilium_mcast_group_outer_v4_map"
-	// Defines total number of multicast groups on a single node.
-	MaxGroups = 1024
-	// Defines total number of subscribers per multicast group on a single node.
-	MaxSubscribers = 1024
-)
 
 // GroupV4Map provides an interface between the control and data plane,
 // enabling the creation, deletion, and querying of IPv4 multicast groups
@@ -51,29 +42,16 @@ type GroupV4OuterMap struct {
 	// batchLookupSupported indicates if the kernel supports batch lookup.
 	batchLookupSupported bool
 	logger               *slog.Logger
-}
-
-func NewGroupV4OuterMap(logger *slog.Logger, name string) *GroupV4OuterMap {
-	innerMap := newSubscriberV4InnerMapSpec()
-	m := ebpf.NewMap(logger, &ebpf.MapSpec{
-		Name:       name,
-		Type:       ebpf.HashOfMaps,
-		KeySize:    uint32(unsafe.Sizeof(GroupV4Key{})),
-		ValueSize:  uint32(unsafe.Sizeof(GroupV4Val{})),
-		MaxEntries: uint32(MaxGroups),
-		InnerMap:   innerMap,
-		Pinning:    ebpf.PinByName,
-	})
-
-	return &GroupV4OuterMap{logger: logger, Map: m}
+	innerMapSpec         *ebpf.MapSpec
 }
 
 // ParamsIn are parameters provided by the Hive and is the argument for
 // NewGroupV4Map constructor
 type ParamsIn struct {
 	cell.In
-	Lifecycle cell.Lifecycle
-	Logger    *slog.Logger
+	Lifecycle   cell.Lifecycle
+	Logger      *slog.Logger
+	MapRegistry *registry.MapRegistry
 	Config
 }
 
@@ -104,13 +82,20 @@ func NewGroupV4Map(in ParamsIn) ParamsOut {
 		return out
 	}
 
-	groupMap := NewGroupV4OuterMap(in.Logger, GroupOuter4MapName)
+	groupMap := &GroupV4OuterMap{logger: in.Logger}
 
 	out.MapOut = bpf.NewMapOut((GroupV4Map(groupMap)))
 
 	in.Lifecycle.Append(cell.Hook{
 		OnStart: func(cell.HookContext) error {
-			err := groupMap.OpenOrCreate()
+			spec, err := in.MapRegistry.Get(datapathmaps.CiliumMcastGroupOuterV4Map)
+			if err != nil {
+				return fmt.Errorf("get multicast group map from registry: %w", err)
+			}
+			groupMap.Map = ebpf.NewMap(in.Logger, spec)
+			groupMap.innerMapSpec = spec.InnerMap
+
+			err = groupMap.OpenOrCreate()
 			if err != nil {
 				return err
 			}
@@ -131,7 +116,7 @@ func (m GroupV4OuterMap) Insert(group netip.Addr) error {
 		return err
 	}
 
-	subMap, err := newSubscriberV4InnerMap(m.logger)
+	subMap, err := m.newSubscriberV4InnerMap()
 	if err != nil {
 		return fmt.Errorf("failed to create SubscriberV4InnerMap: %w", err)
 	}
@@ -196,7 +181,7 @@ func (m GroupV4OuterMap) ListIterator() ([]netip.Addr, error) {
 	var (
 		key GroupV4Key
 		val GroupV4Val
-		out = make([]netip.Addr, 0, MaxGroups)
+		out = make([]netip.Addr, 0, m.MaxEntries())
 	)
 
 	iter := m.Iterate()
@@ -210,9 +195,9 @@ func (m GroupV4OuterMap) ListIterator() ([]netip.Addr, error) {
 // ListBatch is a batched version of List. It is used when the map supports batch lookup.
 func (m GroupV4OuterMap) ListBatch() ([]netip.Addr, error) {
 	var (
-		keys = make([]GroupV4Key, MaxGroups)
-		vals = make([]GroupV4Val, MaxGroups)
-		out  = make([]netip.Addr, 0, MaxGroups)
+		keys = make([]GroupV4Key, m.MaxEntries())
+		vals = make([]GroupV4Val, m.MaxEntries())
+		out  = make([]netip.Addr, 0, m.MaxEntries())
 	)
 
 	var cursor ciliumebpf.MapBatchCursor
@@ -298,15 +283,13 @@ type SubscriberV4InnerMap struct {
 	*ebpf.Map
 }
 
-func newSubscriberV4InnerMap(logger *slog.Logger) (*SubscriberV4InnerMap, error) {
-	spec := newSubscriberV4InnerMapSpec()
-
-	m := ebpf.NewMap(logger, spec)
-	if err := m.OpenOrCreate(); err != nil {
+func (m GroupV4OuterMap) newSubscriberV4InnerMap() (*SubscriberV4InnerMap, error) {
+	inner := ebpf.NewMap(m.logger, m.innerMapSpec.Copy())
+	if err := inner.OpenOrCreate(); err != nil {
 		return nil, err
 	}
 
-	return &SubscriberV4InnerMap{m}, nil
+	return &SubscriberV4InnerMap{inner}, nil
 }
 
 // SubscriberV4Key is the IPv4 source address of the multicast subscriber
@@ -371,18 +354,6 @@ func (v *SubscriberV4Val) ToSubsciberV4() (*SubscriberV4, error) {
 	return sub, nil
 }
 
-func newSubscriberV4InnerMapSpec() *ebpf.MapSpec {
-	flags := bpf.GetMapMemoryFlags(ebpf.Hash)
-	return &ebpf.MapSpec{
-		Name:       "cilium_mcast_subscriber_v4_inner",
-		Type:       ebpf.Hash,
-		KeySize:    uint32(unsafe.Sizeof(SubscriberV4Key{})),
-		ValueSize:  uint32(unsafe.Sizeof(SubscriberV4Val{})),
-		MaxEntries: uint32(MaxSubscribers),
-		Flags:      flags,
-	}
-}
-
 func (m SubscriberV4InnerMap) Insert(s *SubscriberV4) error {
 	key, err := NewSubscriberV4KeyFromNetIPAddr(s.SAddr)
 	if err != nil {
@@ -445,9 +416,9 @@ func (m SubscriberV4InnerMap) Delete(Src netip.Addr) error {
 // Minimum kernel version required for multicast is 5.13, in which batch lookup for map.Hash is supported.
 func (m SubscriberV4InnerMap) List() ([]*SubscriberV4, error) {
 	var (
-		keys = make([]SubscriberV4Key, MaxSubscribers)
-		vals = make([]SubscriberV4Val, MaxSubscribers)
-		out  = make([]*SubscriberV4, 0, MaxSubscribers)
+		keys = make([]SubscriberV4Key, m.MaxEntries())
+		vals = make([]SubscriberV4Val, m.MaxEntries())
+		out  = make([]*SubscriberV4, 0, m.MaxEntries())
 	)
 
 	var cursor ciliumebpf.MapBatchCursor

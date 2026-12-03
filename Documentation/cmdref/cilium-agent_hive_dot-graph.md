@@ -54,6 +54,7 @@ cilium-agent hive dot-graph [flags]
       --clustermesh-sync-timeout duration                         Timeout waiting for the initial synchronization of information from remote clusters (default 1m0s)
       --cni-chaining-mode string                                  Enable CNI chaining with the specified plugin (default "none")
       --cni-chaining-target string                                CNI network name into which to insert the Cilium chained configuration. Use '*' to select any network.
+      --cni-check-host-port-conflict[=true|false]                 Whether CNI ADD checks if requested host ports are already in use (default true)
       --cni-exclusive[=true|false]                                Whether to remove other CNI configurations
       --cni-external-routing[=true|false]                         Whether the chained CNI plugin handles routing on the node
       --cni-log-file string                                       Path where the CNI plugin should write logs (default "/var/run/cilium/cilium-cni.log")
@@ -113,6 +114,7 @@ cilium-agent hive dot-graph [flags]
       --enable-no-service-endpoints-routable[=true|false]         Enable routes when service has 0 endpoints (default true)
       --enable-node-ipam[=true|false]                             Enable Node IPAM
       --enable-policy-secrets-sync[=true|false]                   Enables Envoy secret sync for Secrets used in CiliumNetworkPolicy and CiliumClusterwideNetworkPolicy
+      --enable-qos[=true|false]                                   Enable the QoS API and the CiliumQoSMechanism, CiliumQoSClass and CiliumQoSPolicy CRDs
       --enable-route-mtu-for-cni-chaining[=true|false]            Enable route MTU for pod netns when CNI chaining is used
       --enable-service-topology[=true|false]                      Enable support for service topology aware hints
       --enable-standalone-dns-proxy[=true|false]                  Enables standalone DNS proxy
@@ -210,6 +212,7 @@ cilium-agent hive dot-graph [flags]
       --ipsec-key-rotation-duration duration                      Maximum duration of the IPsec key rotation. The previous key will be removed after that delay. (default 5m0s)
       --iptables-lock-timeout duration                            Time to pass to each iptables invocation to wait for xtables lock acquisition (default 5s)
       --iptables-random-fully[=true|false]                        Set iptables flag random-fully on masquerading rules
+      --iptables-remove-aws-rules[=true|false]                    Remove the IPv4 iptables rules installed by the AWS VPC CNI plugin on startup
       --ipv4-service-loopback-address string                      IPv4 source address to use for SNAT when a Pod talks to itself over a Service. (default "169.254.42.1")
       --ipv6-service-loopback-address string                      IPv6 source address to use for SNAT when a Pod talks to itself over a Service. (default "fe80::1")
       --k8s-api-server-urls strings                               Kubernetes API server URLs
@@ -242,6 +245,7 @@ cilium-agent hive dot-graph [flags]
       --nodeport-addresses strings                                A whitelist of CIDRs to limit which IPs are used for NodePort. If not set, primary IPv4 and/or IPv6 address of each native device is used.
       --only-masquerade-default-pool[=true|false]                 When using multi-pool IPAM, only masquerade flows from the default IP pool. This will preserve source IPs for pods from non-default IP pools. Useful when combining multi-pool IPAM with BGP control plane. This option must be combined with enable-bpf-masquerade.
       --packetization-layer-pmtud-mode string                     Enables kernel packetization layer path mtu discovery on Pod netns (if empty will use host setting) (default "blackhole")
+      --packetization-layer-pmtud-probe-floor int                 Configures packetization layer path mtu discovery probe floor on Pod netns (minimum 48) (default 48)
       --policy-default-local-cluster[=true|false]                 Control whether policy rules assume by default the local cluster if not explicitly selected (default true)
       --policy-queue-size uint                                    Size of queue for policy-related events (default 100)
       --policy-secrets-namespace string                           PolicySecretsNamesapce is the namespace having secrets used in CNP and CCNP

@@ -50,6 +50,11 @@ notes carefully below to understand what to do during upgrade.
   ``10.0.0.0/24`` instead), duplicate ``cidrs`` entries, and IPv6 CIDRs with
   uppercase letters. Existing objects that break these rules are rejected the
   next time you edit them, so fix them before you change them.
+* During Pod creation, CNI ADD now checks whether a requested HostPort is
+  already in use by a host process or conflicts with the configured NodePort range
+  and rejects the Pod if it is. If you intentionally use HostPort to redirect a port
+  that is already used by a host process, set the Helm value
+  ``cni.checkHostPortConflict=false``.
 
 Informational Notes
 ~~~~~~~~~~~~~~~~~~~
@@ -75,6 +80,10 @@ Informational Notes
   ``operator.unmanagedPodWatcher.selector`` defaults to ``k8s-app=kube-dns``,
   so this remains the default behavior if you have not explicitly configured
   the option.
+* Hubble now resolves interface names from the devices table instead of a
+  link cache refreshed every 15 seconds. New interfaces get their name in
+  flows right away. Once an interface is deleted, flows show its ifindex
+  instead of its name right away, rather than up to 15 seconds later.
 
 Changes to Features
 ~~~~~~~~~~~~~~~~~~~
@@ -116,6 +125,13 @@ The following options have been introduced in this version of Cilium:
   Operator installs and manages the Kubernetes ``ClusterNetworkPolicy`` CRD. It
   defaults to ``true``. Set it to ``false`` if you prefer to manage the CRD by
   other means.
+* The ``--enable-qos`` option (Helm value ``qos.enabled``) installs and watches
+  the new ``CiliumQoSMechanism``, ``CiliumQoSClass`` and ``CiliumQoSPolicy``
+  CRDs in ``cilium.io/v2alpha1``. It is disabled by default. These resources do
+  not affect traffic yet.
+* The ``cni.checkHostPortConflict`` Helm value (``--cni-check-host-port-conflict`` agent flag)
+  controls whether Cilium checks whether a Pod HostPort conflicts with an existing
+  listener in the host network namespace. Defaults to ``true``.
 
 Changed Options
 ###############

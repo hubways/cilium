@@ -742,7 +742,7 @@ func newCiliumMcastGroupOuterV4MapSpec(btf *btf.Spec) *ebpf.MapSpec {
 		Value:      anyTypeByName(btf, "__u32"),
 		InnerMap:   newCiliumMcastGroupOuterV4MapInnerSpec(btf),
 		MaxEntries: 1024,
-		Flags:      unix.BPF_F_NO_PREALLOC,
+		Flags:      0,
 		Pinning:    ebpf.PinByName,
 	}
 }
@@ -754,7 +754,7 @@ func newCiliumMcastGroupOuterV4MapInnerSpec(btf *btf.Spec) *ebpf.MapSpec {
 		KeySize:    4,
 		ValueSize:  12,
 		MaxEntries: 1024,
-		Flags:      unix.BPF_F_NO_PREALLOC,
+		Flags:      0,
 		Pinning:    ebpf.PinNone,
 	}
 }
@@ -1054,7 +1054,7 @@ func newCiliumRatelimitMetricsSpec(btf *btf.Spec) *ebpf.MapSpec {
 		ValueSize:  8,
 		Value:      anyTypeByName(btf, "ratelimit_metrics_value"),
 		MaxEntries: 64,
-		Flags:      unix.BPF_F_NO_PREALLOC,
+		Flags:      0,
 		Pinning:    ebpf.PinByName,
 	}
 }
