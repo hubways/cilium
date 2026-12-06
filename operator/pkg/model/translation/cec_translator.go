@@ -193,10 +193,23 @@ func (i *cecTranslator) desiredServicesWithPortsCombined(namespace string, name 
 }
 
 // desiredServicesWithPortsSplit returns per-port ServiceListeners for HTTPS and
-// TLS passthrough, plus one shared entry for plaintext HTTP ports.
+// TLS passthrough. Plaintext HTTP also gets per-port entries when it spans
+// multiple ports; otherwise its existing shared entry is preserved.
 func (i *cecTranslator) desiredServicesWithPortsSplit(namespace string, name string, m *model.Model) ([]*ciliumv2.ServiceListener, error) {
 	shortenedName := shortener.ShortenDNSLabelK8sName(name)
 	var result []*ciliumv2.ServiceListener
+
+	if m.NeedsPerPortHTTPListeners() {
+		for _, port := range slices.SortedUnique(append(m.HTTPPorts(), m.TLSPassthroughPorts()...)) {
+			result = append(result, &ciliumv2.ServiceListener{
+				Namespace: namespace,
+				Name:      shortenedName,
+				Ports:     []uint16{uint16(port)},
+				Listener:  listenerNameForPort(port),
+			})
+		}
+		return result, nil
+	}
 
 	// All TLS passthrough ports are excluded from the plaintext HTTP port list,
 	// since they are handled by the TLS passthrough section below.
@@ -342,6 +355,17 @@ func getTLSOrigination(m *model.Model, ns string, name string, port string) *mod
 	for _, l := range m.HTTP {
 		for _, r := range l.Routes {
 			for _, be := range r.Backends {
+				if be.Name == name && be.Namespace == ns && be.Port != nil && be.Port.GetPort() == port {
+					if be.TLS != nil {
+						return be.TLS
+					}
+				}
+			}
+			for _, rm := range r.RequestMirrors {
+				if rm.Backend == nil {
+					continue
+				}
+				be := rm.Backend
 				if be.Name == name && be.Namespace == ns && be.Port != nil && be.Port.GetPort() == port {
 					if be.TLS != nil {
 						return be.TLS

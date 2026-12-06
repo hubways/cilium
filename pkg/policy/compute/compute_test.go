@@ -212,12 +212,17 @@ func TestRecomputeIdentityPolicy(t *testing.T) {
 		// the next batch.
 		computeFor(t, computer, idmgr, identity.NumericIdentity(33))
 
-		runtime.GC()
-		select {
-		case <-collected:
-		case <-time.After(5 * time.Second):
-			t.Fatal("superseded policy is still reachable after its replacement committed")
-		}
+		// A single GC can run while a transient reference is still live.
+		// Force another collection if the finalizer has not run yet.
+		require.Eventually(t, func() bool {
+			runtime.GC()
+			select {
+			case <-collected:
+				return true
+			default:
+				return false
+			}
+		}, 5*time.Second, 10*time.Millisecond, "superseded policy was not finalized after its replacement committed")
 	})
 
 	// A failed computation is requeued with enqueueLocked, so it merges with a
@@ -251,8 +256,7 @@ func TestIdentityManagerObserver(t *testing.T) {
 	testutils.GoleakVerifyNone(t, testutils.GoleakIgnoreCurrent())
 
 	t.Run("add triggers implicit recompute", func(t *testing.T) {
-		_, _, computer, idmgr := fixture(t)
-		repo := computer.(*IdentityPolicyComputer).repo
+		_, _, computer, idmgr, repo := fixtureWithRepo(t, nil)
 		rev := repo.BumpRevision()
 
 		targetID := identity.NumericIdentity(7)

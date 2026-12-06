@@ -42,7 +42,6 @@ import (
 )
 
 type PolicyRepository interface {
-	BumpRevision() uint64
 	GetEnvoyHTTPRules(l7Rules *api.L7Rules, ns string) (*cilium.HttpNetworkPolicyRules, bool)
 
 	// ComputeSelectorPolicy resolves the SelectorPolicy for the given
@@ -308,10 +307,11 @@ func (p *Repository) GetRevision() uint64 {
 	return p.revision.Load()
 }
 
-// BumpRevision allows forcing policy regeneration.
-// Outside of the policy importer, a bump must be followed by a recomputation of
-// all identities at the returned revision. The importer only advances policies
-// from the last revision bumped outside of it, so a policy not recomputed at a
+// BumpRevision allows forcing policy regeneration. Only tests call it from
+// outside this package.
+// Outside of the policy importer, use Updater.RecomputeAll instead, which
+// recomputes all identities at the bumped revision. The importer only advances
+// policies from the revision it starts at, so a policy not recomputed at a
 // bumped revision is never made current at a later one, and regenerations of
 // its endpoints wait for it.
 func (p *Repository) BumpRevision() uint64 {

@@ -5,6 +5,7 @@ package policy
 
 import (
 	"log/slog"
+	"sync"
 
 	"github.com/cilium/statedb"
 
@@ -17,15 +18,22 @@ import (
 // all cached policies. This is done when an additional resource
 // used in policy calculation has changed.
 func (u *Updater) TriggerPolicyUpdates(reason string) {
-	rev := u.repo.BumpRevision()
-	u.computer.RecomputeIdentityPolicyForAllIdentities(rev)
+	u.RecomputeAll()
 	u.logger.Info("Triggering full policy recalculation and regeneration of all endpoints", logfields.Reason, reason)
 	u.regen.RegenerateAllForPolicy()
 }
 
+// RecomputeAll bumps the policy revision and recomputes the policy of all
+// identities at it. The caller must then regenerate all endpoints. Outside of
+// the policy importer, this is the only way to bump the revision, see
+// BumpRevision.
+func (u *Updater) RecomputeAll() {
+	u.computer.RecomputeIdentityPolicyForAllIdentities(u.repo.BumpRevision())
+}
+
 // NewUpdater returns a new Updater instance to handle triggering policy
 // updates ready for use.
-func NewUpdater(logger *slog.Logger, r PolicyRepository, c computer, regen regenerator) *Updater {
+func NewUpdater(logger *slog.Logger, r *Repository, c computer, regen regenerator) *Updater {
 	return &Updater{
 		logger:   logger,
 		regen:    regen,
@@ -38,7 +46,7 @@ func NewUpdater(logger *slog.Logger, r PolicyRepository, c computer, regen regen
 // policy recalculation.
 type Updater struct {
 	logger   *slog.Logger
-	repo     PolicyRepository
+	repo     *Repository
 	computer computer
 	regen    regenerator
 }
@@ -46,7 +54,7 @@ type Updater struct {
 type regenerator interface {
 	// RegenerateAllForPolicy triggers regeneration of all endpoints after
 	// policy has been recomputed. See endpointmanager.EndpointManager.
-	RegenerateAllForPolicy()
+	RegenerateAllForPolicy() *sync.WaitGroup
 }
 
 type computer interface {
