@@ -266,6 +266,8 @@ manifests: ## Generate K8s manifests e.g. CRD, RBAC etc.
 
 .PHONY: generate-apis
 generate-apis: generate-api generate-health-api generate-hubble-api generate-operator-api generate-kvstoremesh-api generate-sdp-api generate-datapathplugins-api generate-clustermesh-api
+	# Additionally ensure that proto files are formatted consistently.
+	$(QUIET) $(MAKE) $(SUBMAKEOPTS) -C api/v1 format
 
 generate-api: api/v1/openapi.yaml ## Generate cilium-agent client, model and server code from openapi spec.
 	@$(ECHO_GEN)api/v1/openapi.yaml
@@ -625,7 +627,7 @@ help: ## Display help for the Makefile, from https://www.thapaliya.com/en/writin
 	$(call print_help_line,"docker-*-image-unstripped","Build unstripped version of above docker images(cilium, hubble-relay, operator etc.)")
 	$(call print_help_line,"docker-standalone-dns-proxy-image","Build standalone DNS proxy docker image")
 
-.PHONY: help clean clean-container dev-doctor force generate-api generate-health-api generate-operator-api generate-kvstoremesh-api generate-hubble-api generate-sdp-api install licenses-all veryclean run_bpf_tests run-builder gateway-api-conformance mcs-api-conformance
+.PHONY: help clean clean-container dev-doctor force generate-api generate-health-api generate-operator-api generate-kvstoremesh-api generate-hubble-api generate-sdp-api install licenses-all veryclean run_bpf_tests run-builder gateway-api-conformance mcs-api-conformance kcnp-conformance kcnp-conformance-report
 force :;
 
 KIND_NET_CIDR ?= $(shell docker network inspect kind-cilium -f '{{json .IPAM.Config}}' | jq -r '.[] | select(.Subnet | test("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+")) | .Subnet')
@@ -695,6 +697,44 @@ mcs-api-conformance: ## Run MCS-API conformance tests.
 		-version "$(VERSION)"  \
 		$(MCS_API_TEST_FLAGS) \
 		-test.run $(MCS_API_CONFORMANCE_TEST_NAME) \
+	| $(GOTEST_FORMATTER)
+
+KCNP_CONFORMANCE_TEST_NAME ?= TestConformance
+KCNP_EXPERIMENTAL ?= false
+# The PodSelector tests select pods by the statefulset.kubernetes.io/pod-name
+# label, which Cilium excludes from security identities by default.
+KCNP_SKIP_TESTS ?= CNPAdminTierPodSelector,CNPBaselineTierPodSelector
+# Allow for identity allocation and policy regeneration after label changes.
+KCNP_POKE_TIMEOUT ?= 20s
+KCNP_TEST_FLAGS ?= $(if $(filter true,$(KCNP_EXPERIMENTAL)),--experimental-features) \
+	$(if $(KCNP_SKIP_TESTS),--skip-tests=$(KCNP_SKIP_TESTS)) \
+	$(if $(KCNP_POKE_TIMEOUT),--poke-timeout=$(KCNP_POKE_TIMEOUT))
+kcnp-conformance: ## Run kCNP conformance tests.
+	@$(ECHO_CHECK) running kCNP conformance tests...
+	KCNP_CONFORMANCE_TESTS=1 \
+	$(GO_TEST) $(GO_TEST_FLAGS) -p 4 -v ./pkg/policy/k8s/conformance \
+		$(KCNP_TEST_FLAGS) \
+		-test.run $(KCNP_CONFORMANCE_TEST_NAME) \
+		-test.timeout=29m \
+		--cleanup-base-resources=false \
+	| $(GOTEST_FORMATTER)
+
+kcnp-conformance-report: ## Run kCNP conformance tests with a conformance report.
+	@$(ECHO_CHECK) running kCNP conformance tests with conformance report...
+	KCNP_CONFORMANCE_TESTS=1 \
+	$(GO_TEST) $(GO_TEST_FLAGS) -p 4 -v ./pkg/policy/k8s/conformance \
+		$(KCNP_TEST_FLAGS) \
+		-test.run $(KCNP_CONFORMANCE_TEST_NAME) \
+		-test.timeout=29m \
+		--cleanup-base-resources=true \
+		--organization cilium \
+		--project cilium \
+		--url github.com/cilium/cilium \
+		--version $(CILIUM_VERSION) \
+		--contact https://github.com/cilium/community/blob/main/roles/Maintainers.md \
+		--additional-info https://github.com/cilium/cilium/blob/main/.github/workflows/conformance-kcnp.yaml \
+		--conformance-profiles ClusterNetworkPolicy \
+		--report-output=$(CURDIR)/kcnp-conformance-report.yaml \
 	| $(GOTEST_FORMATTER)
 
 BPF_TEST ?=
