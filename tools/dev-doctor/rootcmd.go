@@ -88,13 +88,6 @@ func rootCmdRun(cmd *cobra.Command, args []string) {
 			minVersion:    minGoVersion,
 		},
 		&binaryCheck{
-			name:          "tparse",
-			ifNotFound:    checkWarning,
-			versionArgs:   []string{"-v"},
-			versionRegexp: regexp.MustCompile(`tparse version: ` + versionRegex),
-			hint:          `Run "go install github.com/mfridman/tparse@latest"`,
-		},
-		&binaryCheck{
 			name:          "clang",
 			ifNotFound:    checkError,
 			versionArgs:   []string{"--version"},
@@ -122,15 +115,6 @@ func rootCmdRun(cmd *cobra.Command, args []string) {
 			versionArgs:   []string{"buildx", "version"},
 			versionRegexp: regexp.MustCompile(`github\.com/docker/buildx ` + versionRegex),
 			hint:          "see https://docs.docker.com/buildx/working-with-buildx/",
-		},
-		&binaryCheck{
-			name:          "ginkgo",
-			ifNotFound:    checkWarning,
-			versionArgs:   []string{"version"},
-			versionRegexp: regexp.MustCompile(`Ginkgo Version ` + versionRegex),
-			minVersion:    &semver.Version{Major: 1, Minor: 4, Patch: 0},
-			maxVersion:    &semver.Version{Major: 2, Minor: 0, Patch: 0},
-			hint:          `Run "go install github.com/onsi/ginkgo/ginkgo@v1.16.5".`,
 		},
 		&binaryCheck{
 			name:          "golangci-lint",

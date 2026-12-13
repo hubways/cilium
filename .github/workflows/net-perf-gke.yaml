@@ -73,7 +73,7 @@ env:
   # capacity since GCE does not report it.
   gcp_zone: us-central1-a
   # renovate: datasource=docker depName=google/cloud-sdk
-  gcloud_version: 594.0.1
+  gcloud_version: 595.0.0
 
 jobs:
   echo-inputs:
@@ -167,6 +167,23 @@ jobs:
           - index: 7
             name: "native-kpr"
             mode: "gke"
+            kpr: "true"
+
+          - index: 8
+            name: "tunnel-kpr"
+            mode: "tunnel"
+            kpr: "true"
+
+          - index: 9
+            name: "native-kpr-ipsec"
+            mode: "gke"
+            encryption: "ipsec"
+            kpr: "true"
+
+          - index: 10
+            name: "native-kpr-wireguard"
+            mode: "gke"
+            encryption: "wireguard"
             kpr: "true"
 
     steps:

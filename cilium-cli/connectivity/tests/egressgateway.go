@@ -83,14 +83,14 @@ func testPingHost(ctx context.Context, t *check.Test, ct *check.ConnectivityTest
 // This test case fails for ipv6, might need to make changes for this to work with kube-dns or
 // target a different in-cluster service.
 func testDNSQuery(ctx context.Context, t *check.Test, ct *check.ConnectivityTest, s check.Scenario) {
+	kubeDNSService, err := ct.K8sClient().GetService(ctx, "kube-system", "kube-dns", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal("Cannot get kube-dns service")
+	}
+	kubeDNSServicePeer := check.Service{Service: kubeDNSService}
+
 	i := 0
 	for _, client := range ct.ClientPods() {
-		kubeDNSService, err := ct.K8sClient().GetService(ctx, "kube-system", "kube-dns", metav1.GetOptions{})
-		if err != nil {
-			t.Fatal("Cannot get kube-dns service")
-		}
-		kubeDNSServicePeer := check.Service{Service: kubeDNSService}
-
 		t.NewAction(s, fmt.Sprintf("dig-%d", i), &client, kubeDNSServicePeer, features.IPFamilyV4).Run(func(a *check.Action) {
 			a.ExecInPod(ctx, ct.DigCommand(kubeDNSServicePeer, features.IPFamilyV4))
 		})
@@ -715,8 +715,36 @@ func (s *egressGatewayExcludedCIDRs) Run(ctx context.Context, t *check.Test) {
 		}
 
 		for _, client := range ct.ClientPods() {
+			targetEntries = append(targetEntries,
+				check.BPFEgressGatewayPolicyEntry{
+					SourceIP:  client.Pod.Status.PodIP,
+					DestCIDR:  "0.0.0.0/0",
+					EgressIP:  egressIP,
+					GatewayIP: egressGatewayNodeInternalIP.String(),
+				})
+
+			var clientIPv6 string
+			if ipv6Enabled && len(client.Pod.Status.PodIPs) > 1 {
+				for _, podIP := range client.Pod.Status.PodIPs {
+					if ip := net.ParseIP(podIP.IP); ip != nil && ip.To4() == nil {
+						clientIPv6 = podIP.IP
+						break
+					}
+				}
+
+				if clientIPv6 != "" {
+					targetEntries = append(targetEntries,
+						check.BPFEgressGatewayPolicyEntry{
+							SourceIP:  clientIPv6,
+							DestCIDR:  "::/0",
+							EgressIP:  egressIPv6,
+							GatewayIP: egressGatewayNodeInternalIP.String(),
+						})
+				}
+			}
+
 			for _, nodeWithoutCiliumName := range t.NodesWithoutCilium() {
-				nodeWithoutCilium, err := ciliumPod.K8sClient.GetNode(context.Background(), nodeWithoutCiliumName, metav1.GetOptions{})
+				nodeWithoutCilium, err := ciliumPod.K8sClient.GetNode(ctx, nodeWithoutCiliumName, metav1.GetOptions{})
 				if err != nil {
 					if k8sErrors.IsNotFound(err) {
 						continue
@@ -728,48 +756,22 @@ func (s *egressGatewayExcludedCIDRs) Run(ctx context.Context, t *check.Test) {
 				targetEntries = append(targetEntries,
 					check.BPFEgressGatewayPolicyEntry{
 						SourceIP:  client.Pod.Status.PodIP,
-						DestCIDR:  "0.0.0.0/0",
-						EgressIP:  egressIP,
-						GatewayIP: egressGatewayNodeInternalIP.String(),
-					})
-
-				targetEntries = append(targetEntries,
-					check.BPFEgressGatewayPolicyEntry{
-						SourceIP:  client.Pod.Status.PodIP,
 						DestCIDR:  fmt.Sprintf("%s/32", nodeWithoutCilium.Status.Addresses[0].Address),
 						EgressIP:  egressIP,
 						GatewayIP: "Excluded CIDR",
 					})
 
-				if ipv6Enabled && len(client.Pod.Status.PodIPs) > 1 {
-					var clientIPv6 string
-					for _, podIP := range client.Pod.Status.PodIPs {
-						if ip := net.ParseIP(podIP.IP); ip != nil && ip.To4() == nil {
-							clientIPv6 = podIP.IP
+				if clientIPv6 != "" {
+					for _, addr := range nodeWithoutCilium.Status.Addresses {
+						if ip := net.ParseIP(addr.Address); ip != nil && ip.To4() == nil {
+							targetEntries = append(targetEntries,
+								check.BPFEgressGatewayPolicyEntry{
+									SourceIP:  clientIPv6,
+									DestCIDR:  fmt.Sprintf("%s/128", addr.Address),
+									EgressIP:  egressIPv6,
+									GatewayIP: "Excluded CIDR",
+								})
 							break
-						}
-					}
-
-					if clientIPv6 != "" {
-						targetEntries = append(targetEntries,
-							check.BPFEgressGatewayPolicyEntry{
-								SourceIP:  clientIPv6,
-								DestCIDR:  "::/0",
-								EgressIP:  egressIPv6,
-								GatewayIP: egressGatewayNodeInternalIP.String(),
-							})
-
-						for _, addr := range nodeWithoutCilium.Status.Addresses {
-							if ip := net.ParseIP(addr.Address); ip != nil && ip.To4() == nil {
-								targetEntries = append(targetEntries,
-									check.BPFEgressGatewayPolicyEntry{
-										SourceIP:  clientIPv6,
-										DestCIDR:  fmt.Sprintf("%s/128", addr.Address),
-										EgressIP:  egressIPv6,
-										GatewayIP: "Excluded CIDR",
-									})
-								break
-							}
 						}
 					}
 				}

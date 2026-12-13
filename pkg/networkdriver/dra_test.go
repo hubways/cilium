@@ -36,6 +36,7 @@ import (
 	"github.com/cilium/cilium/pkg/k8s/apis/cilium.io/v2alpha1"
 	k8sClient "github.com/cilium/cilium/pkg/k8s/client/testutils"
 	"github.com/cilium/cilium/pkg/k8s/resource"
+	"github.com/cilium/cilium/pkg/k8s/synced"
 	k8sTables "github.com/cilium/cilium/pkg/k8s/tables"
 	"github.com/cilium/cilium/pkg/networkdriver/config"
 	"github.com/cilium/cilium/pkg/networkdriver/dummy"
@@ -151,18 +152,18 @@ func TestSerializeDevice(t *testing.T) {
 
 func TestAllocationInterfaceName(t *testing.T) {
 	tests := []struct {
-		name         string
-		kernelIfName string
-		podIfName    string
-		want         string
+		name      string
+		pfName    string
+		vfID      int
+		podIfName string
+		want      string
 	}{
-		{"kernel interface", "ens1f1v0", "", "ens1f1v0"},
-		{"explicit Pod interface", "ens1f1v0", "net1", "net1"},
-		{"unknown kernel interface", "", "", ""},
+		{"derived canonical interface", "ens1f1", 0, "", "vf000017024"},
+		{"explicit Pod interface", "ens1f1", 0, "net1", "net1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dev := &sriov.PciDevice{Addr: "0000:17:02.4", KernelIfaceName: tt.kernelIfName}
+			dev := &sriov.PciDevice{Addr: "0000:17:02.4", PFName: tt.pfName, VFID: tt.vfID}
 			a := allocation{
 				Device:  dev,
 				Manager: types.DeviceManagerTypeSRIOV,
@@ -895,6 +896,12 @@ func TestNetworkDriverIPAM(t *testing.T) {
 	require.Empty(t, allocatedRowsForClaim(t, driver, claimUID))
 }
 
+func resolvedCRDSync() promise.Promise[synced.CRDSync] {
+	r, p := promise.New[synced.CRDSync]()
+	r.Resolve(synced.CRDSync{})
+	return p
+}
+
 func TestNetworkDriverIPAMPool(t *testing.T) {
 	tlog := hivetest.Logger(t)
 
@@ -976,7 +983,7 @@ func TestNetworkDriverIPAMPool(t *testing.T) {
 		cell.Config(config.DefaultConfig),
 		operatoripam.Cell,
 		networkdriverIPAM.Cell,
-		cell.Provide(func() *option.DaemonConfig { return daemonCfg }),
+		cell.Provide(func() *option.DaemonConfig { return daemonCfg }, resolvedCRDSync),
 		cell.Invoke(func(c *k8sClient.FakeClientset) {
 			cs = c
 			_, err := c.CiliumFakeClientset.CiliumV2alpha1().CiliumResourceIPPools().Create(t.Context(), resourceIPPool, metav1.CreateOptions{})
@@ -1059,10 +1066,10 @@ func TestNetworkDriverIPAMPool(t *testing.T) {
 	require.NoError(t, err)
 	cfg := serialized.Config
 	require.Equal(t, ipPoolName, cfg.IPPool)
-	require.Equal(t, 32, cfg.IPv4Addr.Bits())
+	require.Equal(t, v4PoolCIDR.Bits(), cfg.IPv4Addr.Bits())
 	require.True(t, v4PoolCIDR.Contains(cfg.IPv4Addr.Addr()))
 	require.True(t, v4NodeCIDR.Contains(cfg.IPv4Addr.Addr()))
-	require.Equal(t, 128, cfg.IPv6Addr.Bits())
+	require.Equal(t, v6PoolCIDR.Bits(), cfg.IPv6Addr.Bits())
 	require.True(t, v6PoolCIDR.Contains(cfg.IPv6Addr.Addr()))
 	require.True(t, v6NodeCIDR.Contains(cfg.IPv6Addr.Addr()))
 	require.ElementsMatch(t, []string{cfg.IPv4Addr.String(), cfg.IPv6Addr.String()}, status.NetworkData.IPs)

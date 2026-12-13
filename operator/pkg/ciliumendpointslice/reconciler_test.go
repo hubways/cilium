@@ -619,6 +619,8 @@ func TestReconcileNoopDefault(t *testing.T) {
 
 	assert.True(t, noRequest)
 
+	assert.False(t, m.mapping.hasCESName("ces1"), "Empty CES is dropped once reconciled")
+
 	hive.Stop(tlog, t.Context())
 }
 
@@ -769,6 +771,7 @@ func TestReconcileUpdate(t *testing.T) {
 	)
 
 	tlog := hivetest.Logger(t)
+	labelsfilter.ParseLabelPrefixCfg(tlog, nil, nil, "")
 	hive.Start(tlog, t.Context())
 	cesStore, _ := ciliumEndpointSlice.Store(t.Context())
 	podStore, _ := pods.Store(t.Context())
@@ -867,6 +870,7 @@ func TestReconcileDelete(t *testing.T) {
 	)
 
 	tlog := hivetest.Logger(t)
+	labelsfilter.ParseLabelPrefixCfg(tlog, nil, nil, "")
 	hive.Start(tlog, t.Context())
 	cesStore, _ := ciliumEndpointSlice.Store(t.Context())
 	podStore, _ := pods.Store(t.Context())
@@ -957,6 +961,7 @@ func TestReconcileNoop(t *testing.T) {
 	)
 
 	tlog := hivetest.Logger(t)
+	labelsfilter.ParseLabelPrefixCfg(tlog, nil, nil, "")
 	hive.Start(tlog, t.Context())
 	cesStore, _ := ciliumEndpointSlice.Store(t.Context())
 	podStore, _ := pods.Store(t.Context())
@@ -1003,6 +1008,8 @@ func TestReconcileNoop(t *testing.T) {
 	r.reconcileCES(t.Context(), CESName("ces1"))
 
 	assert.True(t, noRequest)
+
+	assert.False(t, m.mapping.hasCESName("ces1"), "Empty CES is dropped once reconciled")
 
 	hive.Stop(tlog, t.Context())
 }
