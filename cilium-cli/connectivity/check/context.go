@@ -108,8 +108,9 @@ type ConnectivityTest struct {
 	nodesWithoutCilium map[string]struct{}
 	ciliumNodes        map[NodeIdentity]*ciliumv2.CiliumNode
 
-	testConnDisruptClientNSTrafficDeploymentNames []string
-	testConnDisruptClientL7TrafficDeploymentNames []string
+	testConnDisruptClientNSTrafficDeploymentNames     []string
+	testConnDisruptClientL7TrafficDeploymentNames     []string
+	testConnDisruptClientEgressGatewayDeploymentNames []string
 }
 
 // NodeIdentity uniquely identifies a Node by Cluster and Name.
@@ -835,8 +836,10 @@ const (
 	verbDel ipRouteVerb = "del"
 )
 
-func (ct *ConnectivityTest) modifyStaticRoutesForNodesWithoutCilium(ctx context.Context, verb ipRouteVerb) error {
-	for _, e := range ct.params.PodCIDRs {
+func (ct *ConnectivityTest) modifyStaticRoutesForNodesWithoutCilium(
+	ctx context.Context, verb ipRouteVerb, routes []podCIDRs,
+) error {
+	for _, e := range routes {
 		for withoutCilium := range ct.nodesWithoutCilium {
 			pod := ct.hostNetNSPodsByNode[withoutCilium]
 			ipCmd := []string{"ip", "route", string(verb), e.CIDR, "via", e.HostIP}
@@ -886,8 +889,8 @@ func (ct *ConnectivityTest) SetupStaticRoutes(ctx context.Context) error {
 	if !ct.NeedsStaticRoutes() {
 		return nil
 	}
-	ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbDel)
-	return ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbAdd)
+	ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbDel, ct.params.PodCIDRs)
+	return ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbAdd, ct.params.PodCIDRs)
 }
 
 // TeardownStaticRoutes tears down static routes for nodes without Cilium.
@@ -895,7 +898,25 @@ func (ct *ConnectivityTest) TeardownStaticRoutes(ctx context.Context) error {
 	if !ct.NeedsStaticRoutes() {
 		return nil
 	}
-	return ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbDel)
+	return ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbDel, ct.params.PodCIDRs)
+}
+
+// AddRouteOnNodesWithoutCilium idempotently adds a route to dst through
+// gateway on every node without Cilium.
+func (ct *ConnectivityTest) AddRouteOnNodesWithoutCilium(
+	ctx context.Context, dst, gateway string,
+) error {
+	routes := []podCIDRs{{CIDR: dst, HostIP: gateway}}
+	return ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbAdd, routes)
+}
+
+// DeleteRouteOnNodesWithoutCilium deletes the route to dst through gateway
+// from every node without Cilium. A missing route is not an error.
+func (ct *ConnectivityTest) DeleteRouteOnNodesWithoutCilium(
+	ctx context.Context, dst, gateway string,
+) {
+	routes := []podCIDRs{{CIDR: dst, HostIP: gateway}}
+	_ = ct.modifyStaticRoutesForNodesWithoutCilium(ctx, verbDel, routes)
 }
 
 // multiClusterClientLock protects K8S client instantiation (Scheme registration)

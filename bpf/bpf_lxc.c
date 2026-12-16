@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 /* Copyright Authors of Cilium */
+//go:build ignore
 
 #include <bpf/ctx/skb.h>
 #include <bpf/api.h>
@@ -195,14 +196,14 @@ static __always_inline int __per_packet_lb_svc_xlate_4(void *ctx, struct iphdr *
 				proxy_port = (__u16)svc->l7_lb_proxy_port;
 				goto skip_service_lookup;
 			}
-			/* We land here when socket-LB is enabled but we also have enable_l7_lb.
-			 * Given in socket-LB we skip translation, we also need to do it here as
-			 * otherwise we end up picking a backend in the per-packet handling which
-			 * we want to avoid for E/W traffic.
-			 */
-			if (lb4_svc_is_l7_punt_proxy(svc))
-				goto skip_service_lookup;
 		}
+
+		/* Don't perform service translation for E/W traffic to services
+		 * with host proxy delegation. Let the fabric hairpin into N/S
+		 * entry points.
+		 */
+		if (lb4_svc_is_l7_punt_proxy(svc))
+			goto skip_service_lookup;
 
 		/* When socket-LB is enabled, local-redirect services are load-balanced in
 		 * bpf_sock. In some cases, load-balancing can be skipped for certain local
@@ -230,7 +231,15 @@ static __always_inline int __per_packet_lb_svc_xlate_4(void *ctx, struct iphdr *
 			return ret;
 		}
 
-		if (tuple.saddr == backend->address) {
+		if (ENABLE_CLUSTER_AWARE_ADDRESSING)
+			cluster_id = backend->cluster_id;
+
+		if (tuple.saddr == backend->address &&
+		    /* Additionally check the cluster ID if cluster aware addressing is enabled,
+		     * to not mistakenly hairpin a remote backend with a matching IP. In that case,
+		     * the source address will be NATted before crossing the cluster boundary.
+		     */
+		    (cluster_id == 0 || cluster_id == CONFIG(cluster_id))) {
 			if (CONFIG(enable_lrp)) {
 				__net_cookie netns_cookie = CONFIG(endpoint_netns_cookie);
 
@@ -249,9 +258,6 @@ static __always_inline int __per_packet_lb_svc_xlate_4(void *ctx, struct iphdr *
 			 */
 			ct_state_new.loopback = 1;
 		}
-
-		if (ENABLE_CLUSTER_AWARE_ADDRESSING)
-			cluster_id = backend->cluster_id;
 
 		ret = lb4_dnat_request(ctx, backend, ETH_HLEN, fraginfo,
 				       l4_off, &tuple, ct_state_new.loopback);
@@ -365,10 +371,11 @@ static __always_inline int __per_packet_lb_svc_xlate_6(void *ctx, struct ipv6hdr
 				proxy_port = (__u16)svc->l7_lb_proxy_port;
 				goto skip_service_lookup;
 			}
-			/* See comment in __per_packet_lb_svc_xlate_4. */
-			if (lb6_svc_is_l7_punt_proxy(svc))
-				goto skip_service_lookup;
 		}
+
+		/* See comment in __per_packet_lb_svc_xlate_4. */
+		if (lb6_svc_is_l7_punt_proxy(svc))
+			goto skip_service_lookup;
 
 		/* See comment in __per_packet_lb_svc_xlate_4. */
 		if (CONFIG(enable_lrp) && CONFIG(socket_lb).enable_full &&
@@ -1172,6 +1179,16 @@ ipv4_forward_to_destination(struct __ctx_buff *ctx, struct iphdr *ip4,
 		__be32 daddr = ip4->daddr;
 		const struct endpoint_info *ep;
 
+		/* If cluster aware addressing is enabled, make sure to only perform
+		 * an endpoint lookup if the cluster ID does match that of the local
+		 * cluster, otherwise we may incorrectly deliver traffic destined to
+		 * remote backends. Note that the cluster ID is not set for pod to
+		 * pod traffic, and is therefore treated specially.
+		 */
+		if (ENABLE_CLUSTER_AWARE_ADDRESSING &&
+		    cluster_id && cluster_id != CONFIG(cluster_id))
+			goto skip_local_delivery;
+
 		/* Loopback replies are addressed to config service_loopback_ipv4,
 		 * so an endpoint lookup with ip4->daddr won't work.
 		 *
@@ -1211,6 +1228,8 @@ ipv4_forward_to_destination(struct __ctx_buff *ctx, struct iphdr *ip4,
 						   false, 0);
 		}
 	}
+
+skip_local_delivery:
 
 	/* L7 proxy result in VTEP redirection in bpf_host, but when L7 proxy disabled
 	 * We want VTEP redirection handled earlier here to avoid packets passing to
@@ -1262,8 +1281,9 @@ ipv4_forward_to_destination(struct __ctx_buff *ctx, struct iphdr *ip4,
 		 * Maybe the remote cluster performed SNAT for the inter-cluster communication
 		 * and this is the reply for that. In that case, we need to send it back to tunnel.
 		 */
-		if (ENABLE_CLUSTER_AWARE_ADDRESSING && ct_status == CT_REPLY) {
-			if (identity_is_remote_node(dst_sec_identity) && ct_state->from_tunnel) {
+		if (ENABLE_INTER_CLUSTER_SNAT && ct_status == CT_REPLY) {
+			if (identity_is_remote_node(dst_sec_identity) && ct_state->from_tunnel &&
+			    info && info->flag_remote_cluster && !info->flag_has_tunnel_ep) {
 				/* Do not modify [info], as this will update IPcache */
 				fake_info.tunnel_endpoint.ip4.be32 = ip4->daddr;
 				fake_info.flag_has_tunnel_ep = true;

@@ -656,10 +656,10 @@ Users (Alphabetically)
       L: https://www.nutanix.com/products/kubernetes-management-platform
       Q: @tuxtof
 
-    * N: OpenChoreo
-      D: OpenChoreo uses Cilium to enforce zero-trust network security through CiliumNetworkPolicies and provide advanced network observability with Hubble.
+    * N: OpenRiti
+      D: OpenRiti (formerly OpenChoreo) uses Cilium to enforce zero-trust network security through CiliumNetworkPolicies and provide advanced network observability with Hubble.
       U: CNI, CiliumNetworkPolicy, Hubble, Layer 7 visibility via Cilium Envoy
-      L: https://openchoreo.dev/ecosystem/item/networking-cilium/
+      L: https://openriti.dev/ecosystem/item/networking-cilium/
       Q: @akila-i
 
     * N: Outscale Kubernetes as a Service (OKS)
@@ -945,6 +945,11 @@ Users (Alphabetically)
       U: CNI, CiliumNetworkPolicy, Hubble, Encryption, ...
       L: https://teuto.net/managed-kubernetes
       Q: @cwrau
+
+    * N: TG Byte Software GmbH
+      D: TG Byte uses Cilium as the CNI on its self-managed bare-metal and on-prem Kubernetes clusters running production workloads.
+      U: Networking (dual-stack), kube-proxy replacement, WireGuard transparent encryption, Host Firewall, L3/L4/L7 network policies (incl. FQDN and DNS-aware policies), Hubble for observability
+      L: https://www.tgbyte.de
 
     * N: Trendyol
       D: Trendyol.com has recently implemented Cilium as the default CNI for its production Kubernetes clusters starting from version 1.26.

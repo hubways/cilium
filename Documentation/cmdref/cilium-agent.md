@@ -229,7 +229,7 @@ cilium-agent [flags]
       --envoy-node-locality-enabled[=true|false]                             Enable Envoy node-locality support for zone-aware routing
       --envoy-policy-restore-timeout duration                                Maximum time to wait for endpoint policy restoration before starting serving resources to Envoy (default 3m0s)
       --envoy-secrets-namespace string                                       EnvoySecretsNamespace is the namespace having secrets used by CEC
-      --envoy-xds-mode string                                                xDS server operating mode for Envoy proxy configuration. Valid values are "split" for the existing per-resource-type xDS, "delta-split" for incremental per-resource-type xDS, "ads" for Aggregated Discovery Service, or "strict-ads" as a compatibility alias for "ads" (default "split")
+      --envoy-xds-mode string                                                xDS server operating mode for Envoy proxy configuration. Valid values are "split" for the existing per-resource-type xDS, "delta-split" for incremental per-resource-type xDS, "ads" for State-of-the-World Aggregated Discovery Service, "delta-ads" for incremental Aggregated Discovery Service, or "strict-ads" as a compatibility alias for "ads" (default "split")
       --exclude-local-address strings                                        Exclude CIDR from being recognized as local address
       --exclude-node-label-patterns strings                                  List of k8s node label regex patterns to be excluded from CiliumNode
       --external-envoy-proxy[=true|false]                                    whether the Envoy is deployed externally in form of a DaemonSet or not
@@ -416,7 +416,7 @@ cilium-agent [flags]
       --proxy-xff-num-trusted-hops-ingress uint32                            Number of trusted hops regarding the x-forwarded-for and related HTTP headers for the ingress L7 policy enforcement Envoy listeners.
       --read-cni-conf string                                                 CNI configuration file to use as a source for --write-cni-conf-when-ready. If not supplied, a suitable one will be generated.
       --restored-proxy-ports-age-limit uint                                  Time after which a restored proxy ports file is considered stale (in minutes) (default 15)
-      --route-metric int                                                     Overwrite the metric used by cilium when adding routes to its 'cilium_host' device
+      --route-metric uint                                                    Overwrite the metric used by cilium when adding routes to its 'cilium_host' device
       --routing-mode string                                                  Routing mode ("native" or "tunnel") (default "tunnel")
       --service-no-backend-response string                                   Response to traffic for a service without backends (default "reject")
       --shell-sock-path string                                               Path to the shell UNIX socket (default "/var/run/cilium/shell.sock")

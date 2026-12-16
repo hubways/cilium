@@ -63,6 +63,14 @@ notes carefully below to understand what to do during upgrade.
   a Secret whose invalid TLS material it cannot publish to Envoy. Correct the
   source Secret to complete the rotation. See :ref:`tls_secret_rotation` for
   monitoring and verification steps.
+* Cilium now requires Gateway API CRDs v1.7.0. In this version the
+  ``sessionPersistence.sessionName`` and ``sessionPersistence.cookieConfig``
+  fields of ``HTTPRoute`` and ``GRPCRoute`` are replaced by
+  ``sessionPersistence.cookie.name`` and
+  ``sessionPersistence.cookie.lifetimeType``. If you use named session
+  persistence cookies, update your manifests to the new fields when you
+  upgrade the CRDs. Otherwise the name is dropped, Cilium generates a cookie
+  name instead, and existing sessions lose their persistence once.
 
 Informational Notes
 ~~~~~~~~~~~~~~~~~~~
@@ -139,6 +147,13 @@ The following options have been introduced in this version of Cilium:
   value ``ipam.operator.excessIPReleaseDelay``) now also applies to Alibaba
   Cloud when release is enabled with ``--ipam-release-excess-ips``;
   ``--alibaba-cloud-release-excess-ips`` keeps releasing without a delay.
+* The ``ipam.defaultIPPool`` Helm value (``--ipam-default-ip-pool`` option of
+  the agent and the operator) sets the name of the default IP pool in
+  Multi-Pool IPAM mode. It defaults to ``default``.
+* The ``ipam.onlyMasqueradeDefaultPool`` Helm value (agent flag
+  ``--only-masquerade-default-pool``) skips masquerading for the pods of all IP
+  pools except the default pool in Multi-Pool IPAM mode. It is disabled by
+  default.
 * The ``--trace-netdev`` flag (Helm value ``monitor.netdevTracing``) enables packet
   traces from native devices. Cilium disables packet tracing on native devices
   by default.

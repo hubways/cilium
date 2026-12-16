@@ -3,7 +3,7 @@
 # Copyright Authors of Cilium
 # SPDX-License-Identifier: Apache-2.0
 
-ARG CILIUM_BUILDER_IMAGE=quay.io/cilium/cilium-builder:cd5d0a07d98aeef5d6ce64831246b01b29bb9e11@sha256:2c3b7b02cd76e7bdd7f34c5c1b242c82a8eca5b330a62d8f93f4e75d93a17c43
+ARG CILIUM_BUILDER_IMAGE=quay.io/cilium/cilium-builder:dc92003b0d78d0a390d8c605452c18747a1c4b14@sha256:0895b7290addcb8b273f1d5e87209062d4736be61ad78f07a04080703269c6b9
 ARG CILIUM_RUNTIME_IMAGE=quay.io/cilium/cilium-runtime:4077b170a786d60bff21623144d8e25f8bdabe56@sha256:d31d3e34a4f488687541b5efc788e16aa28fb16c0e5a50b7a4bc1b830b1e0efd
 #
 # cilium-envoy from github.com/cilium/proxy
@@ -11,6 +11,17 @@ ARG CILIUM_RUNTIME_IMAGE=quay.io/cilium/cilium-runtime:4077b170a786d60bff2162314
 ARG CILIUM_ENVOY_IMAGE=quay.io/cilium/cilium-envoy:v1.40.2-1796867808-38ff25f51e3e6a1e152284e1a3af52471d391613@sha256:e96edd1fc85b9a94c97776b5379d1356584c16be9a31718907eb8bef5177123d
 
 FROM ${CILIUM_ENVOY_IMAGE} AS cilium-envoy
+
+# The BPF objects do not depend on TARGETARCH, so all platforms and build variants share this stage.
+FROM --platform=${BUILDPLATFORM} ${CILIUM_BUILDER_IMAGE} AS bpf-objects
+WORKDIR /go/src/github.com/cilium/cilium
+RUN --mount=type=bind,readwrite,target=/go/src/github.com/cilium/cilium \
+    --mount=type=cache,target=/root/.cache \
+    --mount=type=cache,target=/go/pkg \
+    make -C bpf -j"$(nproc)" all && \
+    mkdir -p /out/bpf /out/pkg/alignchecker && \
+    cp -p bpf/*.o /out/bpf/ && \
+    cp -p pkg/alignchecker/bpf_alignchecker.o /out/pkg/alignchecker/
 
 #
 # Cilium incremental build. Should be fast given builder-deps is up-to-date!
@@ -39,17 +50,15 @@ WORKDIR /go/src/github.com/cilium/cilium
 # We must override NOSTRIP=1 to ensure binaries include debug symbols for extraction. They will be stripped subsequently
 # in accordance with the supplied/default NOSTRIP setting. See "Extract debug symbols" below.
 RUN --mount=type=bind,readwrite,target=/go/src/github.com/cilium/cilium \
+    --mount=type=bind,from=bpf-objects,source=/out,target=/tmp/bpf-objects \
     --mount=type=cache,target=/root/.cache \
     --mount=type=cache,target=/go/pkg \
+    cp -p /tmp/bpf-objects/bpf/*.o bpf/ && \
+    cp -p /tmp/bpf-objects/pkg/alignchecker/bpf_alignchecker.o pkg/alignchecker/ && \
     make GOARCH=${TARGETARCH} DESTDIR=/tmp/install/${TARGETOS}/${TARGETARCH} PKG_BUILD=1 $(echo $MODIFIERS | tr -d '"') NOSTRIP=1 \
-    build-container install-container-binary
-
-RUN --mount=type=bind,readwrite,target=/go/src/github.com/cilium/cilium \
-    --mount=type=cache,target=/root/.cache \
-    --mount=type=cache,target=/go/pkg \
-    # install-bash-completion will execute the bash_completion script. It is
-    # fine to run this with same architecture as BUILDARCH since the output of
-    # bash_completion is the same for both architectures.
+    build-container install-container-binary && \
+    # Keep both make commands in the same RUN: generated BPF objects in the
+    # source bind mount are needed to rebuild cilium-dbg for bash completion.
     make GOARCH=${BUILDARCH} DESTDIR=/tmp/install/${TARGETOS}/${TARGETARCH} PKG_BUILD=1 $(echo $MODIFIERS | tr -d '"') \
     install-bash-completion licenses-all && \
     mv LICENSE.all /tmp/install/${TARGETOS}/${TARGETARCH}/LICENSE.all

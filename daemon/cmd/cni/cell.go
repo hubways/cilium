@@ -15,7 +15,6 @@ import (
 	"github.com/cilium/cilium/pkg/controller"
 	"github.com/cilium/cilium/pkg/kpr"
 	"github.com/cilium/cilium/pkg/option"
-	"github.com/cilium/cilium/pkg/promise"
 	cnitypes "github.com/cilium/cilium/plugins/cilium-cni/types"
 )
 
@@ -44,10 +43,11 @@ type CNIConfigManager interface {
 	// ExternalRoutingEnabled returns true if the chained plugin implements
 	// routing for Endpoints (Pods).
 	ExternalRoutingEnabled() bool
-}
 
-// DatapathReady signals that the datapath is ready to create endpoints.
-type DatapathReady struct{}
+	// GetDelegatedIPAMCNIBinPath returns the path to the CNI bin directory
+	// used for delegated IPAM plugin invocations.
+	GetDelegatedIPAMCNIBinPath() string
+}
 
 type configManagerParams struct {
 	cell.In
@@ -57,16 +57,11 @@ type configManagerParams struct {
 	Config       config.Config
 	KPRConfig    kpr.KPRConfig
 	DaemonConfig *option.DaemonConfig // only for .Debug
-	// todo(ekoops): remove this once BPF objects get pre-compiled.
-	// DatapathReady keeps the agent not ready, and holds back the writing of a missing CNI
-	// configuration, until it is resolved, so that no pod is scheduled or created earlier.
-	DatapathReady promise.Promise[DatapathReady]
 }
 
 func enableConfigManager(p configManagerParams) CNIConfigManager {
 	c := newConfigManager(p.Logger, p.Config, p.DaemonConfig.Debug)
 	c.kubeProxyReplacement = p.KPRConfig.KubeProxyReplacement
-	c.datapathReady = p.DatapathReady
 	p.Lifecycle.Append(c)
 	return c
 }
