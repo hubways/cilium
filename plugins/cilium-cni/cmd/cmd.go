@@ -87,6 +87,7 @@ type Cmd struct {
 	onConfigReady          []OnConfigReady
 	onIPAMReady            []OnIPAMReady
 	onLinkConfigReady      []OnLinkConfigReady
+	onEndpointPrepared     []OnEndpointPrepared
 	onInterfaceConfigReady []OnInterfaceConfigReady
 }
 
@@ -421,7 +422,7 @@ func prepareIP(ipAddr string, state *CmdState, mtu int) (*cniTypesV1.IPConfig, [
 
 	if ip.Is6() {
 		state.IP6 = ip
-		if state.HostAddr != nil {
+		if state.HostAddr != nil && state.HostAddr.IPv6 != nil {
 			if routes, err = connector.IPv6Routes(state.HostAddr, mtu); err != nil {
 				return nil, nil, err
 			}
@@ -430,7 +431,7 @@ func prepareIP(ipAddr string, state *CmdState, mtu int) (*cniTypesV1.IPConfig, [
 		}
 	} else {
 		state.IP4 = ip
-		if state.HostAddr != nil {
+		if state.HostAddr != nil && state.HostAddr.IPv4 != nil {
 			if routes, err = connector.IPv4Routes(state.HostAddr, mtu); err != nil {
 				return nil, nil, err
 			}
@@ -766,7 +767,7 @@ func (cmd *Cmd) Add(args *skel.CmdArgs) (err error) {
 		// datapath (to redirect reply traffic out the endpoint's ENI), so
 		// there is nothing to set when IPv4 is disabled.
 		//
-		// See nodeport_snat_fwd_ipv4 in bpf/lib/nodeport_egress.h
+		// See nodeport_snat_fwd_ipv4 in bpf/lib/nodeport_snat_fwd.h
 		if ipv4IsEnabled(ipam) {
 			ifindex, err := ifindexFromMac(ipam.IPv4.MasterMac)
 			if err == nil {
@@ -841,6 +842,12 @@ func (cmd *Cmd) Add(args *skel.CmdArgs) (err error) {
 	}
 	ep.InterfaceIndex = int64(hostLinkAttrs.Index)
 	ep.InterfaceName = hostLinkAttrs.Name
+
+	for _, hook := range cmd.onEndpointPrepared {
+		if err := hook.OnEndpointPrepared(state, ep); err != nil {
+			return err
+		}
+	}
 
 	var (
 		ipConfig   *cniTypesV1.IPConfig

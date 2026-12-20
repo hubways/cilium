@@ -295,6 +295,9 @@ const (
 	// EnableEnvoyConfig enables processing of CiliumClusterwideEnvoyConfig and CiliumEnvoyConfig CRDs
 	EnableEnvoyConfig = "enable-envoy-config"
 
+	// EnableSharedPolicy enables the shared policy map.
+	EnableSharedPolicy = "enable-shared-policy"
+
 	// IPMasqAgentConfigPath is the configuration file path
 	IPMasqAgentConfigPath = "ip-masq-agent-config-path"
 
@@ -1425,6 +1428,7 @@ type DaemonConfig struct {
 	EnableBPFClockProbe    bool
 	EnableEgressGateway    bool
 	EnableEnvoyConfig      bool
+	EnableSharedPolicy     bool
 	InstallIptRules        bool
 	MonitorAggregation     string
 	PreAllocateMaps        bool
@@ -1848,6 +1852,7 @@ var Config = &DaemonConfig{
 	DatapathMode:                    defaults.DatapathMode,
 
 	EnableVTEP:                           defaults.EnableVTEP,
+	EnableSharedPolicy:                   defaults.EnableSharedPolicy,
 	EnableK8sNetworkPolicy:               defaults.EnableK8sNetworkPolicy,
 	EnableK8sClusterNetworkPolicy:        defaults.EnableK8sClusterNetworkPolicy,
 	EnableCiliumNetworkPolicy:            defaults.EnableCiliumNetworkPolicy,
@@ -2362,6 +2367,7 @@ func (c *DaemonConfig) Populate(logger *slog.Logger, vp *viper.Viper) {
 	c.UnsafeDaemonConfigOption.EnableSocketLBTracing = vp.GetBool(EnableSocketLBTracing)
 	c.UnsafeDaemonConfigOption.EnableSocketLBPodConnectionTermination = vp.GetBool(EnableSocketLBPodConnectionTermination)
 	c.EnableBPFTProxy = vp.GetBool(EnableBPFTProxy)
+	c.EnableSharedPolicy = vp.GetBool(EnableSharedPolicy)
 	c.EnableAutoDirectRouting = vp.GetBool(EnableAutoDirectRoutingName)
 	c.DirectRoutingSkipUnreachable = vp.GetBool(DirectRoutingSkipUnreachableName)
 	c.EnableEndpointRoutes = vp.GetBool(EnableEndpointRoutes)
@@ -2952,12 +2958,6 @@ func (c *DaemonConfig) checkIPAMDelegatedPlugin() error {
 		// When using IPAM delegated plugin, IP addresses are allocated by the CNI binary,
 		// not the daemon. Therefore, features which require the daemon to allocate IPs for itself
 		// must be disabled.
-		if c.EnableIPv4 && c.LocalRouterIPv4 == "" {
-			return fmt.Errorf("--%s must be provided when IPv4 is enabled with --%s=%s", LocalRouterIPv4, IPAM, ipamOption.IPAMDelegatedPlugin)
-		}
-		if c.EnableIPv6 && c.LocalRouterIPv6 == "" {
-			return fmt.Errorf("--%s must be provided when IPv6 is enabled with --%s=%s", LocalRouterIPv6, IPAM, ipamOption.IPAMDelegatedPlugin)
-		}
 		if c.EnableEndpointHealthChecking {
 			return fmt.Errorf("--%s must be disabled with --%s=%s", EnableEndpointHealthChecking, IPAM, ipamOption.IPAMDelegatedPlugin)
 		}

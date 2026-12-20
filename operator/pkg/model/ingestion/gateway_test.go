@@ -15,7 +15,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	gateway_inf_ext "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	mcsapiv1beta1 "sigs.k8s.io/mcs-api/pkg/apis/v1beta1"
@@ -29,11 +28,76 @@ const (
 	basedGatewayTestdataDir = "testdata/gateway"
 )
 
+func TestTLSRouteBackendTLSPolicy(t *testing.T) {
+	service := corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "backend"},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "tls", Port: 8443}}},
+	}
+	route := gatewayv1.TLSRoute{
+		ObjectMeta: metav1.ObjectMeta{Namespace: service.Namespace},
+		Spec: gatewayv1.TLSRouteSpec{
+			Hostnames: []gatewayv1.Hostname{"route.example.com"},
+			Rules: []gatewayv1.TLSRouteRule{{BackendRefs: []gatewayv1.BackendRef{{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name: gatewayv1.ObjectName(service.Name),
+					Port: new(gatewayv1.PortNumber(8443)),
+				},
+			}}}},
+		},
+	}
+	policy := &gatewayv1.BackendTLSPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: service.Namespace},
+		Spec: gatewayv1.BackendTLSPolicySpec{Validation: gatewayv1.BackendTLSPolicyValidation{
+			Hostname:          "backend.example.com",
+			CACertificateRefs: []gatewayv1.LocalObjectReference{{Kind: "ConfigMap", Name: "backend-ca"}},
+		}},
+	}
+	for _, tt := range []struct {
+		name    string
+		mode    gatewayv1.TLSModeType
+		valid   bool
+		wantTLS bool
+		reject  bool
+	}{
+		{name: "terminate with valid policy", mode: gatewayv1.TLSModeTerminate, valid: true, wantTLS: true},
+		{name: "terminate with invalid policy", mode: gatewayv1.TLSModeTerminate, reject: true},
+		{name: "passthrough ignores valid policy", mode: gatewayv1.TLSModePassthrough, valid: true},
+		{name: "passthrough ignores invalid policy", mode: gatewayv1.TLSModePassthrough},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			collection := &helpers.BackendTLSPolicyTargetServiceCollection{}
+			if tt.valid {
+				collection.Valid = map[gatewayv1.SectionName]*gatewayv1.BackendTLSPolicy{"tls": policy}
+			} else {
+				collection.Invalid = map[gatewayv1.SectionName]*gatewayv1.BackendTLSPolicy{"tls": policy}
+			}
+			policies := helpers.BackendTLSPolicyServiceMap{{Namespace: service.Namespace, Name: service.Name}: collection}
+			listener := gatewayv1.Listener{Protocol: gatewayv1.TLSProtocolType, TLS: &gatewayv1.ListenerTLSConfig{Mode: &tt.mode}}
+			routes := toTLSRoutes(hivetest.Logger(t), listener, nil, []gatewayv1.TLSRoute{route}, []corev1.Service{service}, nil, nil, policies)
+			require.Len(t, routes, 1)
+			require.Equal(t, []string{"route.example.com"}, routes[0].Hostnames)
+			if tt.reject {
+				require.Empty(t, routes[0].Backends)
+				return
+			}
+			require.Len(t, routes[0].Backends, 1)
+			tls := routes[0].Backends[0].TLS
+			if tt.wantTLS {
+				require.NotNil(t, tls)
+				require.Equal(t, "backend.example.com", tls.SNI)
+				require.Equal(t, "backend-ca", tls.CACertRef.Name)
+			} else {
+				require.Nil(t, tls)
+			}
+		})
+	}
+}
+
 func TestToTLSModeDefault(t *testing.T) {
 	assert.Equal(t, model.TLSModeTerminate, toTLSMode(nil))
 	assert.Equal(t, model.TLSModeTerminate, toTLSMode(&gatewayv1.ListenerTLSConfig{}))
 	assert.Equal(t, model.TLSModePassthrough, toTLSMode(&gatewayv1.ListenerTLSConfig{
-		Mode: ptr.To(gatewayv1.TLSModePassthrough),
+		Mode: new(gatewayv1.TLSModePassthrough),
 	}))
 }
 
@@ -136,8 +200,8 @@ func TestHTTPGatewayAPIListenerHostnameIsolationByPort(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "gateway", Namespace: "default"},
 			Spec: gatewayv1.GatewaySpec{
 				Listeners: []gatewayv1.Listener{
-					{Name: "public", Port: 80, Protocol: gatewayv1.HTTPProtocolType, Hostname: ptr.To[gatewayv1.Hostname]("*.example.com")},
-					{Name: "alternate", Port: 8080, Protocol: gatewayv1.HTTPProtocolType, Hostname: ptr.To[gatewayv1.Hostname](hostname)},
+					{Name: "public", Port: 80, Protocol: gatewayv1.HTTPProtocolType, Hostname: new(gatewayv1.Hostname("*.example.com"))},
+					{Name: "alternate", Port: 8080, Protocol: gatewayv1.HTTPProtocolType, Hostname: new(gatewayv1.Hostname(hostname))},
 				},
 			},
 		},
@@ -152,14 +216,14 @@ func TestHTTPGatewayAPIListenerHostnameIsolationByPort(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: string(listener.Name), Namespace: "default"},
 			Spec: gatewayv1.HTTPRouteSpec{
 				CommonRouteSpec: gatewayv1.CommonRouteSpec{
-					ParentRefs: []gatewayv1.ParentReference{{Name: "gateway", SectionName: ptr.To(listener.Name)}},
+					ParentRefs: []gatewayv1.ParentReference{{Name: "gateway", SectionName: new(listener.Name)}},
 				},
 				Hostnames: []gatewayv1.Hostname{hostname},
 				Rules: []gatewayv1.HTTPRouteRule{{
 					BackendRefs: []gatewayv1.HTTPBackendRef{{
 						BackendRef: gatewayv1.BackendRef{BackendObjectReference: gatewayv1.BackendObjectReference{
 							Name: gatewayv1.ObjectName(backends[i]),
-							Port: ptr.To[gatewayv1.PortNumber](80),
+							Port: new(gatewayv1.PortNumber(80)),
 						}},
 					}},
 				}},
@@ -239,7 +303,7 @@ func TestHTTPGatewayAPIFiltersSelectorNamespacesPerListener(t *testing.T) {
 				Listeners: []gatewayv1.Listener{
 					{
 						Name:     "http-selected",
-						Hostname: ptr.To[gatewayv1.Hostname]("selected.example.test"),
+						Hostname: new(gatewayv1.Hostname("selected.example.test")),
 						Port:     80,
 						Protocol: gatewayv1.HTTPProtocolType,
 						AllowedRoutes: &gatewayv1.AllowedRoutes{
@@ -251,7 +315,7 @@ func TestHTTPGatewayAPIFiltersSelectorNamespacesPerListener(t *testing.T) {
 					},
 					{
 						Name:     "http-unselected",
-						Hostname: ptr.To[gatewayv1.Hostname]("unselected.example.test"),
+						Hostname: new(gatewayv1.Hostname("unselected.example.test")),
 						Port:     80,
 						Protocol: gatewayv1.HTTPProtocolType,
 						AllowedRoutes: &gatewayv1.AllowedRoutes{
@@ -277,7 +341,7 @@ func TestHTTPGatewayAPIFiltersSelectorNamespacesPerListener(t *testing.T) {
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:      "selector-listener-conflict-gateway",
-								Namespace: ptr.To[gatewayv1.Namespace]("gateway-system"),
+								Namespace: new(gatewayv1.Namespace("gateway-system")),
 							},
 						},
 					},
@@ -292,7 +356,7 @@ func TestHTTPGatewayAPIFiltersSelectorNamespacesPerListener(t *testing.T) {
 									BackendRef: gatewayv1.BackendRef{
 										BackendObjectReference: gatewayv1.BackendObjectReference{
 											Name: "api",
-											Port: ptr.To[gatewayv1.PortNumber](80),
+											Port: new(gatewayv1.PortNumber(80)),
 										},
 									},
 								},
@@ -355,7 +419,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 					},
 					{
 						Name:     "https",
-						Hostname: ptr.To[gatewayv1.Hostname]("*.example.test"),
+						Hostname: new(gatewayv1.Hostname("*.example.test")),
 						Port:     443,
 						Protocol: gatewayv1.HTTPSProtocolType,
 						AllowedRoutes: &gatewayv1.AllowedRoutes{
@@ -378,7 +442,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:        "platform",
-								SectionName: ptr.To[gatewayv1.SectionName]("http"),
+								SectionName: new(gatewayv1.SectionName("http")),
 							},
 						},
 					},
@@ -387,8 +451,8 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 							Matches: []gatewayv1.HTTPRouteMatch{
 								{
 									Path: &gatewayv1.HTTPPathMatch{
-										Type:  ptr.To(gatewayv1.PathMatchPathPrefix),
-										Value: ptr.To("/"),
+										Type:  new(gatewayv1.PathMatchPathPrefix),
+										Value: new("/"),
 									},
 								},
 							},
@@ -416,7 +480,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:      "platform",
-								Namespace: ptr.To[gatewayv1.Namespace]("gateway-ns"),
+								Namespace: new(gatewayv1.Namespace("gateway-ns")),
 							},
 						},
 					},
@@ -427,7 +491,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 									BackendRef: gatewayv1.BackendRef{
 										BackendObjectReference: gatewayv1.BackendObjectReference{
 											Name: "podinfo",
-											Port: ptr.To[gatewayv1.PortNumber](9898),
+											Port: new(gatewayv1.PortNumber(9898)),
 										},
 									},
 								},
@@ -449,7 +513,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:      "platform",
-								Namespace: ptr.To[gatewayv1.Namespace]("gateway-ns"),
+								Namespace: new(gatewayv1.Namespace("gateway-ns")),
 							},
 						},
 					},
@@ -458,7 +522,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 							Matches: []gatewayv1.GRPCRouteMatch{
 								{
 									Method: &gatewayv1.GRPCMethodMatch{
-										Type:    ptr.To(gatewayv1.GRPCMethodMatchExact),
+										Type:    new(gatewayv1.GRPCMethodMatchExact),
 										Service: &grpcService,
 										Method:  &grpcMethod,
 									},
@@ -469,7 +533,7 @@ func TestHTTPAndGRPCGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testin
 									BackendRef: gatewayv1.BackendRef{
 										BackendObjectReference: gatewayv1.BackendObjectReference{
 											Name: "podinfo",
-											Port: ptr.To[gatewayv1.PortNumber](9898),
+											Port: new(gatewayv1.PortNumber(9898)),
 										},
 									},
 								},
@@ -530,11 +594,11 @@ func TestTLSGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 				Listeners: []gatewayv1.Listener{
 					{
 						Name:     "tls-same",
-						Hostname: ptr.To[gatewayv1.Hostname]("tls.example.test"),
+						Hostname: new(gatewayv1.Hostname("tls.example.test")),
 						Port:     443,
 						Protocol: gatewayv1.TLSProtocolType,
 						TLS: &gatewayv1.ListenerTLSConfig{
-							Mode: ptr.To(gatewayv1.TLSModePassthrough),
+							Mode: new(gatewayv1.TLSModePassthrough),
 						},
 						AllowedRoutes: &gatewayv1.AllowedRoutes{
 							Namespaces: &gatewayv1.RouteNamespaces{
@@ -544,11 +608,11 @@ func TestTLSGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 					},
 					{
 						Name:     "tls-all",
-						Hostname: ptr.To[gatewayv1.Hostname]("tls.example.test"),
+						Hostname: new(gatewayv1.Hostname("tls.example.test")),
 						Port:     8443,
 						Protocol: gatewayv1.TLSProtocolType,
 						TLS: &gatewayv1.ListenerTLSConfig{
-							Mode: ptr.To(gatewayv1.TLSModeTerminate),
+							Mode: new(gatewayv1.TLSModeTerminate),
 							CertificateRefs: []gatewayv1.SecretObjectReference{
 								{Name: "tls-certificate"},
 							},
@@ -574,7 +638,7 @@ func TestTLSGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:      "platform",
-								Namespace: ptr.To[gatewayv1.Namespace]("gateway-ns"),
+								Namespace: new(gatewayv1.Namespace("gateway-ns")),
 							},
 						},
 					},
@@ -584,7 +648,7 @@ func TestTLSGatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 								{
 									BackendObjectReference: gatewayv1.BackendObjectReference{
 										Name: "podinfo",
-										Port: ptr.To[gatewayv1.PortNumber](9898),
+										Port: new(gatewayv1.PortNumber(9898)),
 									},
 								},
 							},
@@ -649,73 +713,73 @@ func TestParentRefsMatchListener(t *testing.T) {
 		{
 			name: "sectionName matches and port is nil",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("http-listener"), Port: nil},
+				{SectionName: new(gatewayv1.SectionName("http-listener")), Port: nil},
 			},
 			want: true,
 		},
 		{
 			name: "sectionName mismatches and port is nil",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("wrong-listener"), Port: nil},
+				{SectionName: new(gatewayv1.SectionName("wrong-listener")), Port: nil},
 			},
 			want: false,
 		},
 		{
 			name: "sectionName is nil and port matches",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: nil, Port: ptr.To[gatewayv1.PortNumber](80)},
+				{SectionName: nil, Port: new(gatewayv1.PortNumber(80))},
 			},
 			want: true,
 		},
 		{
 			name: "sectionName is nil and port mismatches",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: nil, Port: ptr.To[gatewayv1.PortNumber](443)},
+				{SectionName: nil, Port: new(gatewayv1.PortNumber(443))},
 			},
 			want: false,
 		},
 		{
 			name: "sectionName and port match",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("http-listener"), Port: ptr.To[gatewayv1.PortNumber](80)},
+				{SectionName: new(gatewayv1.SectionName("http-listener")), Port: new(gatewayv1.PortNumber(80))},
 			},
 			want: true,
 		},
 		{
 			name: "sectionName matches and port mismatches",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("http-listener"), Port: ptr.To[gatewayv1.PortNumber](443)},
+				{SectionName: new(gatewayv1.SectionName("http-listener")), Port: new(gatewayv1.PortNumber(443))},
 			},
 			want: false,
 		},
 		{
 			name: "sectionName mismatches and port matches",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("wrong-listener"), Port: ptr.To[gatewayv1.PortNumber](80)},
+				{SectionName: new(gatewayv1.SectionName("wrong-listener")), Port: new(gatewayv1.PortNumber(80))},
 			},
 			want: false,
 		},
 		{
 			name: "multiple parentRefs and second one matches",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("wrong-listener"), Port: ptr.To[gatewayv1.PortNumber](443)},
-				{SectionName: ptr.To[gatewayv1.SectionName]("http-listener"), Port: ptr.To[gatewayv1.PortNumber](80)},
+				{SectionName: new(gatewayv1.SectionName("wrong-listener")), Port: new(gatewayv1.PortNumber(443))},
+				{SectionName: new(gatewayv1.SectionName("http-listener")), Port: new(gatewayv1.PortNumber(80))},
 			},
 			want: true,
 		},
 		{
 			name: "multiple parentRefs and later port-only ref matches",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("http-listener"), Port: ptr.To[gatewayv1.PortNumber](443)},
-				{SectionName: nil, Port: ptr.To[gatewayv1.PortNumber](80)},
+				{SectionName: new(gatewayv1.SectionName("http-listener")), Port: new(gatewayv1.PortNumber(443))},
+				{SectionName: nil, Port: new(gatewayv1.PortNumber(80))},
 			},
 			want: true,
 		},
 		{
 			name: "multiple parentRefs and none match",
 			parentRefs: []gatewayv1.ParentReference{
-				{SectionName: ptr.To[gatewayv1.SectionName]("wrong-listener"), Port: ptr.To[gatewayv1.PortNumber](80)},
-				{SectionName: ptr.To[gatewayv1.SectionName]("http-listener"), Port: ptr.To[gatewayv1.PortNumber](443)},
+				{SectionName: new(gatewayv1.SectionName("wrong-listener")), Port: new(gatewayv1.PortNumber(80))},
+				{SectionName: new(gatewayv1.SectionName("http-listener")), Port: new(gatewayv1.PortNumber(443))},
 			},
 			want: false,
 		},
@@ -905,8 +969,8 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:        "platform",
-								Namespace:   ptr.To[gatewayv1.Namespace]("gateway-ns"),
-								SectionName: ptr.To[gatewayv1.SectionName]("tcp-same"),
+								Namespace:   new(gatewayv1.Namespace("gateway-ns")),
+								SectionName: new(gatewayv1.SectionName("tcp-same")),
 							},
 						},
 					},
@@ -916,7 +980,7 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 								{
 									BackendObjectReference: gatewayv1.BackendObjectReference{
 										Name: "tcp-backend",
-										Port: ptr.To[gatewayv1.PortNumber](9000),
+										Port: new(gatewayv1.PortNumber(9000)),
 									},
 								},
 							},
@@ -934,8 +998,8 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:        "platform",
-								Namespace:   ptr.To[gatewayv1.Namespace]("gateway-ns"),
-								SectionName: ptr.To[gatewayv1.SectionName]("tcp-all"),
+								Namespace:   new(gatewayv1.Namespace("gateway-ns")),
+								SectionName: new(gatewayv1.SectionName("tcp-all")),
 							},
 						},
 					},
@@ -945,7 +1009,7 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 								{
 									BackendObjectReference: gatewayv1.BackendObjectReference{
 										Name: "tcp-backend",
-										Port: ptr.To[gatewayv1.PortNumber](9000),
+										Port: new(gatewayv1.PortNumber(9000)),
 									},
 								},
 							},
@@ -965,8 +1029,8 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:        "platform",
-								Namespace:   ptr.To[gatewayv1.Namespace]("gateway-ns"),
-								SectionName: ptr.To[gatewayv1.SectionName]("udp-same"),
+								Namespace:   new(gatewayv1.Namespace("gateway-ns")),
+								SectionName: new(gatewayv1.SectionName("udp-same")),
 							},
 						},
 					},
@@ -976,7 +1040,7 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 								{
 									BackendObjectReference: gatewayv1.BackendObjectReference{
 										Name: "udp-backend",
-										Port: ptr.To[gatewayv1.PortNumber](9002),
+										Port: new(gatewayv1.PortNumber(9002)),
 									},
 								},
 							},
@@ -994,8 +1058,8 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 						ParentRefs: []gatewayv1.ParentReference{
 							{
 								Name:        "platform",
-								Namespace:   ptr.To[gatewayv1.Namespace]("gateway-ns"),
-								SectionName: ptr.To[gatewayv1.SectionName]("udp-all"),
+								Namespace:   new(gatewayv1.Namespace("gateway-ns")),
+								SectionName: new(gatewayv1.SectionName("udp-all")),
 							},
 						},
 					},
@@ -1005,7 +1069,7 @@ func TestL4GatewayAPIFiltersRoutesByListenerAllowedNamespaces(t *testing.T) {
 								{
 									BackendObjectReference: gatewayv1.BackendObjectReference{
 										Name: "udp-backend",
-										Port: ptr.To[gatewayv1.PortNumber](9002),
+										Port: new(gatewayv1.PortNumber(9002)),
 									},
 								},
 							},
@@ -1064,9 +1128,9 @@ func TestGPRCPathMatch(t *testing.T) {
 		"exact with service and method specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type:    ptr.To(gatewayv1.GRPCMethodMatchExact),
-					Service: ptr.To("service"),
-					Method:  ptr.To("method"),
+					Type:    new(gatewayv1.GRPCMethodMatchExact),
+					Service: new("service"),
+					Method:  new("method"),
 				},
 			},
 			want: model.StringMatch{
@@ -1076,8 +1140,8 @@ func TestGPRCPathMatch(t *testing.T) {
 		"exact with only service specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type:    ptr.To(gatewayv1.GRPCMethodMatchExact),
-					Service: ptr.To("service"),
+					Type:    new(gatewayv1.GRPCMethodMatchExact),
+					Service: new("service"),
 				},
 			},
 			want: model.StringMatch{
@@ -1087,8 +1151,8 @@ func TestGPRCPathMatch(t *testing.T) {
 		"exact with only method specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type:   ptr.To(gatewayv1.GRPCMethodMatchExact),
-					Method: ptr.To("method"),
+					Type:   new(gatewayv1.GRPCMethodMatchExact),
+					Method: new("method"),
 				},
 			},
 			want: model.StringMatch{
@@ -1098,9 +1162,9 @@ func TestGPRCPathMatch(t *testing.T) {
 		"regex with service and method specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type:    ptr.To(gatewayv1.GRPCMethodMatchRegularExpression),
-					Service: ptr.To("service"),
-					Method:  ptr.To("method"),
+					Type:    new(gatewayv1.GRPCMethodMatchRegularExpression),
+					Service: new("service"),
+					Method:  new("method"),
 				},
 			},
 			want: model.StringMatch{
@@ -1110,8 +1174,8 @@ func TestGPRCPathMatch(t *testing.T) {
 		"regex with only service specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type:    ptr.To(gatewayv1.GRPCMethodMatchRegularExpression),
-					Service: ptr.To("service"),
+					Type:    new(gatewayv1.GRPCMethodMatchRegularExpression),
+					Service: new("service"),
 				},
 			},
 			want: model.StringMatch{
@@ -1121,8 +1185,8 @@ func TestGPRCPathMatch(t *testing.T) {
 		"regex with only method specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type:   ptr.To(gatewayv1.GRPCMethodMatchRegularExpression),
-					Method: ptr.To("method"),
+					Type:   new(gatewayv1.GRPCMethodMatchRegularExpression),
+					Method: new("method"),
 				},
 			},
 			want: model.StringMatch{
@@ -1132,7 +1196,7 @@ func TestGPRCPathMatch(t *testing.T) {
 		"regex with neither service nor method specified": {
 			input: gatewayv1.GRPCRouteMatch{
 				Method: &gatewayv1.GRPCMethodMatch{
-					Type: ptr.To(gatewayv1.GRPCMethodMatchRegularExpression),
+					Type: new(gatewayv1.GRPCMethodMatchRegularExpression),
 				},
 			},
 			want: model.StringMatch{
@@ -1189,7 +1253,7 @@ func TestHTTPRequestMirrorSameNamespaceIsKept(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1200,7 +1264,7 @@ func TestHTTPRequestMirrorSameNamespaceIsKept(t *testing.T) {
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("mirror-backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1235,7 +1299,7 @@ func TestHTTPRequestMirrorCrossNamespaceWithoutReferenceGrantIsDropped(t *testin
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1246,8 +1310,8 @@ func TestHTTPRequestMirrorCrossNamespaceWithoutReferenceGrantIsDropped(t *testin
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name:      gatewayv1.ObjectName("mirror-backend"),
-									Namespace: ptr.To(gatewayv1.Namespace("other-ns")),
-									Port:      ptr.To(gatewayv1.PortNumber(8080)),
+									Namespace: new(gatewayv1.Namespace("other-ns")),
+									Port:      new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1281,7 +1345,7 @@ func TestHTTPRequestMirrorCrossNamespaceWithReferenceGrantIsKept(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1292,8 +1356,8 @@ func TestHTTPRequestMirrorCrossNamespaceWithReferenceGrantIsKept(t *testing.T) {
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name:      gatewayv1.ObjectName("mirror-backend"),
-									Namespace: ptr.To(gatewayv1.Namespace("other-ns")),
-									Port:      ptr.To(gatewayv1.PortNumber(8080)),
+									Namespace: new(gatewayv1.Namespace("other-ns")),
+									Port:      new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1330,7 +1394,7 @@ func TestHTTPRequestMirrorServiceImportIsResolved(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1340,10 +1404,10 @@ func TestHTTPRequestMirrorServiceImportIsResolved(t *testing.T) {
 							Type: gatewayv1.HTTPRouteFilterRequestMirror,
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
-									Group: ptr.To[gatewayv1.Group](mcsapiv1beta1.GroupName),
-									Kind:  ptr.To[gatewayv1.Kind]("ServiceImport"),
+									Group: new(gatewayv1.Group(mcsapiv1beta1.GroupName)),
+									Kind:  new(gatewayv1.Kind("ServiceImport")),
 									Name:  gatewayv1.ObjectName("mirror-import"),
-									Port:  ptr.To(gatewayv1.PortNumber(8080)),
+									Port:  new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1388,7 +1452,7 @@ func TestHTTPRequestExternalAuthCrossNamespaceWithoutReferenceGrantFailsClosed(t
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1399,8 +1463,8 @@ func TestHTTPRequestExternalAuthCrossNamespaceWithoutReferenceGrantFailsClosed(t
 							ExternalAuth: &gatewayv1.HTTPExternalAuthFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name:      gatewayv1.ObjectName("auth-backend"),
-									Namespace: ptr.To(gatewayv1.Namespace("other-ns")),
-									Port:      ptr.To(gatewayv1.PortNumber(8080)),
+									Namespace: new(gatewayv1.Namespace("other-ns")),
+									Port:      new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1435,7 +1499,7 @@ func TestHTTPRequestExternalAuthCrossNamespaceWithReferenceGrantIsKept(t *testin
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1446,8 +1510,8 @@ func TestHTTPRequestExternalAuthCrossNamespaceWithReferenceGrantIsKept(t *testin
 							ExternalAuth: &gatewayv1.HTTPExternalAuthFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name:      gatewayv1.ObjectName("auth-backend"),
-									Namespace: ptr.To(gatewayv1.Namespace("other-ns")),
-									Port:      ptr.To(gatewayv1.PortNumber(8080)),
+									Namespace: new(gatewayv1.Namespace("other-ns")),
+									Port:      new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1485,7 +1549,7 @@ func TestHTTPRequestExternalAuthMissingBackendFailsClosed(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1496,7 +1560,7 @@ func TestHTTPRequestExternalAuthMissingBackendFailsClosed(t *testing.T) {
 							ExternalAuth: &gatewayv1.HTTPExternalAuthFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("missing-auth"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1551,7 +1615,7 @@ func TestGRPCRequestMirrorSameNamespaceIsKept(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1562,7 +1626,7 @@ func TestGRPCRequestMirrorSameNamespaceIsKept(t *testing.T) {
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("mirror-backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1595,7 +1659,7 @@ func TestGRPCRequestMirrorCrossNamespaceWithoutReferenceGrantIsDropped(t *testin
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1606,8 +1670,8 @@ func TestGRPCRequestMirrorCrossNamespaceWithoutReferenceGrantIsDropped(t *testin
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name:      gatewayv1.ObjectName("mirror-backend"),
-									Namespace: ptr.To(gatewayv1.Namespace("other-ns")),
-									Port:      ptr.To(gatewayv1.PortNumber(8080)),
+									Namespace: new(gatewayv1.Namespace("other-ns")),
+									Port:      new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1639,7 +1703,7 @@ func TestGRPCRequestMirrorCrossNamespaceWithReferenceGrantIsKept(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1650,8 +1714,8 @@ func TestGRPCRequestMirrorCrossNamespaceWithReferenceGrantIsKept(t *testing.T) {
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
 									Name:      gatewayv1.ObjectName("mirror-backend"),
-									Namespace: ptr.To(gatewayv1.Namespace("other-ns")),
-									Port:      ptr.To(gatewayv1.PortNumber(8080)),
+									Namespace: new(gatewayv1.Namespace("other-ns")),
+									Port:      new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1686,7 +1750,7 @@ func TestGRPCRequestMirrorServiceImportIsResolved(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: gatewayv1.ObjectName("backend"),
-									Port: ptr.To(gatewayv1.PortNumber(8080)),
+									Port: new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1696,10 +1760,10 @@ func TestGRPCRequestMirrorServiceImportIsResolved(t *testing.T) {
 							Type: gatewayv1.GRPCRouteFilterRequestMirror,
 							RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 								BackendRef: gatewayv1.BackendObjectReference{
-									Group: ptr.To[gatewayv1.Group](mcsapiv1beta1.GroupName),
-									Kind:  ptr.To[gatewayv1.Kind]("ServiceImport"),
+									Group: new(gatewayv1.Group(mcsapiv1beta1.GroupName)),
+									Kind:  new(gatewayv1.Kind("ServiceImport")),
 									Name:  gatewayv1.ObjectName("mirror-import"),
-									Port:  ptr.To(gatewayv1.PortNumber(8080)),
+									Port:  new(gatewayv1.PortNumber(8080)),
 								},
 							},
 						},
@@ -1743,7 +1807,7 @@ func TestGatewayAPIGRPCBackendTLSPolicy(t *testing.T) {
 						Kind:  "Service",
 						Name:  "backend",
 					},
-					SectionName: ptr.To(gatewayv1.SectionName("grpc")),
+					SectionName: new(gatewayv1.SectionName("grpc")),
 				},
 			},
 			Validation: gatewayv1.BackendTLSPolicyValidation{
@@ -1793,7 +1857,7 @@ func TestGatewayAPIGRPCBackendTLSPolicy(t *testing.T) {
 									BackendRef: gatewayv1.BackendRef{
 										BackendObjectReference: gatewayv1.BackendObjectReference{
 											Name: "backend",
-											Port: ptr.To(gatewayv1.PortNumber(8443)),
+											Port: new(gatewayv1.PortNumber(8443)),
 										},
 									},
 								},
@@ -1925,7 +1989,7 @@ func TestGatewayAPI_GatewayClassConfig(t *testing.T) {
 			GatewayClassConfig: &v2alpha1.CiliumGatewayClassConfig{
 				Spec: v2alpha1.CiliumGatewayClassConfigSpec{
 					Envoy: &v2alpha1.EnvoyConfig{
-						ServerHeaderTransformation: ptr.To(v2alpha1.ServerHeaderTransformationPassThrough),
+						ServerHeaderTransformation: new(v2alpha1.ServerHeaderTransformationPassThrough),
 					},
 				},
 			},
@@ -2094,8 +2158,8 @@ func TestHTTPInferencePoolBackendSetsEndpointPicker(t *testing.T) {
 						{
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
-									Group: ptr.To[gatewayv1.Group](gateway_inf_ext.GroupName),
-									Kind:  ptr.To[gatewayv1.Kind]("InferencePool"),
+									Group: new(gatewayv1.Group(gateway_inf_ext.GroupName)),
+									Kind:  new(gatewayv1.Kind("InferencePool")),
 									Name:  gatewayv1.ObjectName("llm-pool"),
 								},
 							},
@@ -2304,7 +2368,7 @@ func TestToHTTPSessionPersistence(t *testing.T) {
 			name: "explicit name and exact path",
 			input: &gatewayv1.SessionPersistence{
 				Cookie: &gatewayv1.CookieConfig{
-					Name: ptr.To(gatewayv1.CookieName("custom-session")),
+					Name: new(gatewayv1.CookieName("custom-session")),
 				},
 			},
 			path: model.StringMatch{Exact: "/exact"},

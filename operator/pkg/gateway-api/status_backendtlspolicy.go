@@ -15,7 +15,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
@@ -49,6 +48,7 @@ func (m *BackendTLSPolicyStatusManager) SetBackendTLSPolicyStatuses(
 	btlspolicies []gatewayv1.BackendTLSPolicy,
 	httpRoutes []gatewayv1.HTTPRoute,
 	grpcRoutes []gatewayv1.GRPCRoute,
+	terminatingTLSRoutes []gatewayv1.TLSRoute,
 ) (helpers.BackendTLSPolicyServiceMap, error) {
 	btlspMap := helpers.BuildBackendTLSPolicyLookup(&gatewayv1.BackendTLSPolicyList{
 		Items: btlspolicies,
@@ -56,8 +56,8 @@ func (m *BackendTLSPolicyStatusManager) SetBackendTLSPolicyStatuses(
 	scopedLog.Debug("Updating BackendTLSPolicy statuses for Gateway", policies, len(btlspMap))
 
 	currentGatewayRef := gatewayv1.ParentReference{
-		Group:     ptr.To[gatewayv1.Group](gatewayv1.GroupName),
-		Kind:      ptr.To[gatewayv1.Kind]("Gateway"),
+		Group:     new(gatewayv1.Group(gatewayv1.GroupName)),
+		Kind:      new(gatewayv1.Kind("Gateway")),
 		Namespace: (*gatewayv1.Namespace)(&gatewayName.Namespace),
 		Name:      gatewayv1.ObjectName(gatewayName.Name),
 	}
@@ -85,6 +85,20 @@ func (m *BackendTLSPolicyStatusManager) SetBackendTLSPolicyStatuses(
 	// This is then used both as a flag to see if other targetRefs in the same
 	// Policy should create status updates or not.
 	confirmedValidBTLSPs := make(map[types.NamespacedName]struct{})
+
+	tlsBackends := make(map[types.NamespacedName]struct{})
+	for _, route := range terminatingTLSRoutes {
+		for _, rule := range route.Spec.Rules {
+			for _, backend := range rule.BackendRefs {
+				if helpers.IsService(backend.BackendObjectReference) {
+					tlsBackends[types.NamespacedName{
+						Namespace: helpers.NamespaceDerefOr(backend.Namespace, route.Namespace),
+						Name:      string(backend.Name),
+					}] = struct{}{}
+				}
+			}
+		}
+	}
 
 	// svcNames have already had the conflict-resolution rules applied to build the btlspMap.
 	// So, we can rely both on them being correct, and being referenced in the BackendTLSPolicy.
@@ -142,7 +156,7 @@ func (m *BackendTLSPolicyStatusManager) SetBackendTLSPolicyStatuses(
 				return nil, err
 			}
 		}
-		if !found {
+		if _, usedByTLS := tlsBackends[svcName]; !found && !usedByTLS {
 			// This service is not used in the current Gateway, so we can skip it.
 			continue
 		}

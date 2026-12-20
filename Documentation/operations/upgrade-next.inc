@@ -171,6 +171,12 @@ The following options have been introduced in this version of Cilium:
   listener in the host network namespace. Defaults to ``true``.
 * The ``securityContext.extraCapabilities.ciliumAgent`` Helm value allows appending
   additional capabilities to the agent container without overriding the default set.
+* The ``--enable-shared-policy`` agent flag (Helm value ``bpf.sharedPolicy``)
+  enables the alpha node-scoped shared policy map instead of per-endpoint
+  policy maps. It is disabled by default. ``--bpf-policy-shared-map-max`` sets
+  the maximum total entries in the shared policy map (default ``2097152``), and
+  ``--bpf-policy-shared-map-endpoint-max`` caps the entries a single endpoint
+  may use (default ``16384``, ``0`` for no limit). See :ref:`shared-policy-map`.
 
 Changed Options
 ###############
@@ -297,7 +303,12 @@ Added Metrics
 Changed Metrics
 ###############
 
-* TODO
+* The ``cilium_endpoint_regeneration_time_stats_seconds`` metric no longer
+  emits the ``bpfCompilation`` and ``bpfWaitForELF`` values of the ``scope``
+  label. Datapath programs are now loaded from embedded objects rather than
+  compiled at runtime. These label values were already absent when their
+  recorded duration was zero. Update any dashboards or queries that rely on
+  them.
 
 Deprecated Metrics
 ##################

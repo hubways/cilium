@@ -17,7 +17,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	gateway_inf_ext "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
@@ -100,11 +99,21 @@ func (l *ListenerWithContext) FilterGRPCRoutes(routes []gatewayv1.GRPCRoute) []g
 	return filtered
 }
 
+func (l *ListenerWithContext) TerminatesTLS() bool {
+	return l.Protocol == gatewayv1.TLSProtocolType && toTLSMode(l.TLS) == model.TLSModeTerminate
+}
+
 func (l *ListenerWithContext) FilterTLSRoutes(routes []gatewayv1.TLSRoute) []gatewayv1.TLSRoute {
 	var filtered []gatewayv1.TLSRoute
 	for _, r := range routes {
-		if l.routeAllowedByParent(&r, r.Spec.ParentRefs) {
-			filtered = append(filtered, r)
+		if !helpers.IsRouteAllowedByListener(l.Source.Namespace, &l.Listener, &r, l.NamespaceLabels) {
+			continue
+		}
+		for _, parent := range r.Spec.ParentRefs {
+			if parentRefMatchesSource(parent, l.Source, r.Namespace) && parentRefMatchesListener(parent, l.Listener) {
+				filtered = append(filtered, r)
+				break
+			}
 		}
 	}
 	return filtered
@@ -238,7 +247,7 @@ func GatewayAPI(log *slog.Logger, input Input) *model.Model {
 				Mode:           toTLSMode(l.TLS),
 				TLS:            toTLS(l.TLS, input.ReferenceGrants, l.Source.Namespace, schema.GroupVersionKind{Group: l.Source.Group, Version: l.Source.Version, Kind: l.Source.Kind}),
 				TLSOptions:     l.TLSOptions,
-				Routes:         toTLSRoutes(l.Listener, listenerHostnames, l.FilterTLSRoutes(input.TLSRoutes), input.Services, input.ServiceImports, input.ReferenceGrants),
+				Routes:         toTLSRoutes(log, l.Listener, listenerHostnames, l.FilterTLSRoutes(input.TLSRoutes), input.Services, input.ServiceImports, input.ReferenceGrants, input.BackendTLSPolicyMap),
 				Infrastructure: infra,
 				Service:        toServiceModel(input.GatewayClassConfig),
 			})
@@ -682,12 +691,12 @@ func toTimeout(timeouts *gatewayv1.HTTPRouteTimeouts) model.Timeout {
 	}
 	if timeouts.BackendRequest != nil {
 		if duration, err := time.ParseDuration(string(*timeouts.BackendRequest)); err == nil {
-			res.Backend = ptr.To(duration)
+			res.Backend = new(duration)
 		}
 	}
 	if timeouts.Request != nil {
 		if duration, err := time.ParseDuration(string(*timeouts.Request)); err == nil {
-			res.Request = ptr.To(duration)
+			res.Request = new(duration)
 		}
 	}
 	return res
@@ -710,7 +719,7 @@ func toHTTPRetry(retry *gatewayv1.HTTPRouteRetry) *model.HTTPRetry {
 
 	if retry.Backoff != nil {
 		if duration, err := time.ParseDuration(string(*retry.Backoff)); err == nil {
-			res.Backoff = ptr.To(duration)
+			res.Backoff = new(duration)
 		}
 	}
 
@@ -844,7 +853,8 @@ func extractGRPCRoutes(log *slog.Logger, hostnames []string, grpcr gatewayv1.GRP
 	return grpcRoutes
 }
 
-func toTLSRoutes(listener gatewayv1beta1.Listener, listenerHostnames []string, input []gatewayv1.TLSRoute, services []corev1.Service, serviceImports []mcsapiv1beta1.ServiceImport, grants []gatewayv1.ReferenceGrant) []model.TLSRoute {
+func toTLSRoutes(log *slog.Logger, listener gatewayv1.Listener, listenerHostnames []string, input []gatewayv1.TLSRoute, services []corev1.Service, serviceImports []mcsapiv1beta1.ServiceImport, grants []gatewayv1.ReferenceGrant, policies helpers.BackendTLSPolicyServiceMap) []model.TLSRoute {
+	terminate := toTLSMode(listener.TLS) == model.TLSModeTerminate
 	// Oldest first, then namespace and name, so ties in hostname precedence
 	// resolve the same way as for HTTPRoutes.
 	input = slices.Clone(input)
@@ -858,9 +868,6 @@ func toTLSRoutes(listener gatewayv1beta1.Listener, listenerHostnames []string, i
 
 	var candidates []candidate
 	for i, r := range input {
-		if !parentRefsMatchListener(r.Spec.ParentRefs, listener) {
-			continue
-		}
 		routeHosts := toStringSlice(r.Spec.Hostnames)
 		if len(routeHosts) == 0 {
 			// hostnames are required by the API; keep the match-any behaviour for an empty list
@@ -911,9 +918,18 @@ func toTLSRoutes(listener gatewayv1beta1.Listener, listenerHostnames []string, i
 		for _, rule := range r.Spec.Rules {
 			bes := make([]model.Backend, 0, len(rule.BackendRefs))
 			for _, be := range rule.BackendRefs {
-				if backend, _, ok := resolveBackendRef(r.GetNamespace(), be, gatewayv1.SchemeGroupVersion.WithKind("TLSRoute"), services, serviceImports, grants); ok {
-					bes = append(bes, backend)
+				backend, svc, ok := resolveBackendRef(r.Namespace, be, gatewayv1.SchemeGroupVersion.WithKind("TLSRoute"), services, serviceImports, grants)
+				if !ok {
+					continue
 				}
+				if terminate && helpers.IsService(be.BackendObjectReference) {
+					backend, ok = addBackendTLSDetails(log, backend, svc, policies)
+					// An unsupported trust source must not downgrade to plaintext.
+					if !ok || (backend.TLS != nil && (backend.TLS.CACertRef == nil || backend.TLS.SNI == "")) {
+						continue
+					}
+				}
+				bes = append(bes, backend)
 			}
 			// Keep the hostname match when no backend can be resolved so the
 			// listener can reject the connection.
@@ -954,17 +970,16 @@ func toTLSMode(tls *gatewayv1.ListenerTLSConfig) model.TLSMode {
 
 func parentRefsMatchListener(parentRefs []gatewayv1.ParentReference, listener gatewayv1.Listener) bool {
 	for _, parent := range parentRefs {
-		if parent.SectionName != nil && *parent.SectionName != listener.Name {
-			continue
+		if parentRefMatchesListener(parent, listener) {
+			return true
 		}
-		if parent.Port != nil && *parent.Port != listener.Port {
-			continue
-		}
-
-		return true
 	}
-
 	return false
+}
+
+func parentRefMatchesListener(parent gatewayv1.ParentReference, listener gatewayv1.Listener) bool {
+	return (parent.SectionName == nil || *parent.SectionName == listener.Name) &&
+		(parent.Port == nil || *parent.Port == listener.Port)
 }
 
 // sortRoutesByCreationTimeThenNamespacedName orders routes oldest-first by creation timestamp,
@@ -1076,7 +1091,7 @@ func toHTTPRequestRedirectFilter(listenerPort int32, redirect *gatewayv1.HTTPReq
 			// If redirect scheme is empty, the redirect port MUST be the Gateway
 			// Listener port.
 			// Refer to: https://github.com/kubernetes-sigs/gateway-api/blob/35fe25d1384a41c9b89dd5af7ae3214c431f008c/apis/v1/httproute_types.go#L1040-L1041
-			redirectPort = ptr.To(listenerPort)
+			redirectPort = new(listenerPort)
 		}
 	} else {
 		redirectPort = (*int32)(redirect.Port)
@@ -1182,7 +1197,7 @@ func toHTTPRequestMirror(backend model.Backend, mirror *gatewayv1.HTTPRequestMir
 	}
 
 	return &model.HTTPRequestMirror{
-		Backend:     ptr.To(backend),
+		Backend:     new(backend),
 		Numerator:   n,
 		Denominator: d,
 	}

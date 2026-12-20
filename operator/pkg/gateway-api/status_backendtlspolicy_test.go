@@ -12,7 +12,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -22,7 +21,13 @@ import (
 	"github.com/cilium/cilium/operator/pkg/gateway-api/resource"
 )
 
-func TestBackendTLSPolicyStatusForGRPCRoute(t *testing.T) {
+func TestBackendTLSPolicyStatusForNonHTTPRoutes(t *testing.T) {
+	for _, kind := range []string{"GRPCRoute", "TLSRoute"} {
+		t.Run(kind, func(t *testing.T) { testBackendTLSPolicyStatusForRoute(t, kind) })
+	}
+}
+
+func testBackendTLSPolicyStatusForRoute(t *testing.T, kind string) {
 	policy := &gatewayv1.BackendTLSPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "backend-tls",
@@ -41,7 +46,7 @@ func TestBackendTLSPolicyStatusForGRPCRoute(t *testing.T) {
 			},
 			Validation: gatewayv1.BackendTLSPolicyValidation{
 				Hostname:                "backend.example.com",
-				WellKnownCACertificates: ptr.To[gatewayv1.WellKnownCACertificatesType]("System"),
+				WellKnownCACertificates: new(gatewayv1.WellKnownCACertificatesType("System")),
 			},
 		},
 	}
@@ -72,7 +77,7 @@ func TestBackendTLSPolicyStatusForGRPCRoute(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: "backend",
-									Port: ptr.To(gatewayv1.PortNumber(8443)),
+									Port: new(gatewayv1.PortNumber(8443)),
 								},
 							},
 						},
@@ -86,9 +91,25 @@ func TestBackendTLSPolicyStatusForGRPCRoute(t *testing.T) {
 	resourceRegistry := resource.NewGatewayRegistry(resourceConfig)
 	logger := hivetest.Logger(t, hivetest.LogLevel(slog.LevelDebug))
 
+	var grpcRoutes []gatewayv1.GRPCRoute
+	var tlsRoutes []gatewayv1.TLSRoute
+	var route client.Object
+	if kind == "GRPCRoute" {
+		grpcRoutes = []gatewayv1.GRPCRoute{*grpcRoute}
+		route = grpcRoute
+	} else {
+		tlsRoute := &gatewayv1.TLSRoute{
+			ObjectMeta: grpcRoute.ObjectMeta,
+			Spec: gatewayv1.TLSRouteSpec{Rules: []gatewayv1.TLSRouteRule{{
+				BackendRefs: []gatewayv1.BackendRef{grpcRoute.Spec.Rules[0].BackendRefs[0].BackendRef},
+			}}},
+		}
+		tlsRoutes = []gatewayv1.TLSRoute{*tlsRoute}
+		route = tlsRoute
+	}
 	clientBuilder := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(policy, service, grpcRoute).
+		WithObjects(policy, service, route).
 		WithStatusSubresource(&gatewayv1.BackendTLSPolicy{}).
 		WithInterceptorFuncs(typeMetaInterceptor(scheme))
 
@@ -111,7 +132,8 @@ func TestBackendTLSPolicyStatusForGRPCRoute(t *testing.T) {
 		types.NamespacedName{Namespace: "default", Name: "gateway"},
 		[]gatewayv1.BackendTLSPolicy{*policy},
 		nil,
-		[]gatewayv1.GRPCRoute{*grpcRoute},
+		grpcRoutes,
+		tlsRoutes,
 	)
 	require.NoError(t, err)
 	collection := btlspMap[types.NamespacedName{Namespace: "default", Name: "backend"}]

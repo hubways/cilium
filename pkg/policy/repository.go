@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -373,20 +374,27 @@ func (p *Repository) resolvePolicyLocked(securityIdentity *identity.Identity) (*
 	if ingressEnabled {
 		policyCtx.PolicyTrace("resolving ingress policy")
 		newL4IngressPolicy, err := rulesIngress.resolveL4Policy(&policyCtx)
+		calculatedPolicy.L4Policy.Ingress = newL4IngressPolicy
 		if err != nil {
+			calculatedPolicy.Detach()
 			return nil, err
 		}
-		calculatedPolicy.L4Policy.Ingress = newL4IngressPolicy
 	}
 
 	if egressEnabled {
 		policyCtx.PolicyTrace("resolving egress policy")
 		newL4EgressPolicy, err := rulesEgress.resolveL4Policy(&policyCtx)
+		calculatedPolicy.L4Policy.Egress = newL4EgressPolicy
 		if err != nil {
+			calculatedPolicy.Detach()
 			return nil, err
 		}
-		calculatedPolicy.L4Policy.Egress = newL4EgressPolicy
 	}
+
+	// Register FQDN selectors here only once resolveL4Policy calls above have
+	// succeeded. This is to avoid walking back the FQDN selectors that were
+	// registered upon an error from resolveL4Policy.
+	sc.registerFQDNSelectors(&calculatedPolicy.L4Policy)
 
 	// Make the calculated policy ready for incremental updates
 	calculatedPolicy.Attach(&policyCtx)
@@ -425,7 +433,7 @@ func (p *Repository) computePolicyEnforcementAndRules(securityIdentity *identity
 	rulesIngress = []*rule{}
 	rulesEgress = []*rule{}
 
-	var hasIngressPassVerdict, hasEgressPassVerdict bool
+	var hasIngressNormalDefaultDeny, hasEgressNormalDefaultDeny bool
 
 	processKey := func(rKey ruleKey) {
 		r := p.rules[rKey]
@@ -433,17 +441,17 @@ func (p *Repository) computePolicyEnforcementAndRules(securityIdentity *identity
 			if r.Ingress {
 				if r.DefaultDeny {
 					hasIngressDefaultDeny = true
-				}
-				if r.Verdict == types.Pass {
-					hasIngressPassVerdict = true
+					if r.Tier == types.Normal {
+						hasIngressNormalDefaultDeny = true
+					}
 				}
 				rulesIngress = append(rulesIngress, r)
 			} else {
 				if r.DefaultDeny {
 					hasEgressDefaultDeny = true
-				}
-				if r.Verdict == types.Pass {
-					hasEgressPassVerdict = true
+					if r.Tier == types.Normal {
+						hasEgressNormalDefaultDeny = true
+					}
 				}
 				rulesEgress = append(rulesEgress, r)
 			}
@@ -477,6 +485,25 @@ func (p *Repository) computePolicyEnforcementAndRules(securityIdentity *identity
 			processKey(rKey)
 		}
 	}
+
+	// A Normal-tier default-deny policy (NP/CNP/CCNP) makes a final decision for
+	// selected endpoints in that direction, so lower Baseline-tier rules must not apply.
+	// Note: No Normal-tier policy currently supports the Pass verdict; if Pass is
+	// ever supported in the Normal tier, Baseline rules should only be preserved
+	// when a Normal-tier Pass verdict is present.
+	if hasIngressNormalDefaultDeny {
+		rulesIngress = slices.DeleteFunc(rulesIngress, func(r *rule) bool {
+			return r.Tier == types.Baseline
+		})
+	}
+	if hasEgressNormalDefaultDeny {
+		rulesEgress = slices.DeleteFunc(rulesEgress, func(r *rule) bool {
+			return r.Tier == types.Baseline
+		})
+	}
+
+	hasIngressPassVerdict := slices.ContainsFunc(rulesIngress, func(r *rule) bool { return r.Verdict == types.Pass })
+	hasEgressPassVerdict := slices.ContainsFunc(rulesEgress, func(r *rule) bool { return r.Verdict == types.Pass })
 
 	// sort rules (in place) by priority
 	rulesIngress.sort()

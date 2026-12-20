@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -21,7 +20,13 @@ import (
 	"github.com/cilium/cilium/operator/pkg/gateway-api/indexers"
 )
 
-func TestBackendTLSPolicyEnqueuesGRPCRouteGateway(t *testing.T) {
+func TestBackendTLSPolicyEnqueuesNonHTTPRouteGateway(t *testing.T) {
+	for _, kind := range []string{"GRPCRoute", "TLSRoute"} {
+		t.Run(kind, func(t *testing.T) { testBackendTLSPolicyEnqueuesRouteGateway(t, kind) })
+	}
+}
+
+func testBackendTLSPolicyEnqueuesRouteGateway(t *testing.T, kind string) {
 	gateway := &gatewayv1.Gateway{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "gateway",
@@ -44,7 +49,7 @@ func TestBackendTLSPolicyEnqueuesGRPCRouteGateway(t *testing.T) {
 							BackendRef: gatewayv1.BackendRef{
 								BackendObjectReference: gatewayv1.BackendObjectReference{
 									Name: "backend",
-									Port: ptr.To(gatewayv1.PortNumber(8443)),
+									Port: new(gatewayv1.PortNumber(8443)),
 								},
 							},
 						},
@@ -70,10 +75,24 @@ func TestBackendTLSPolicyEnqueuesGRPCRouteGateway(t *testing.T) {
 			},
 		},
 	}
+	var route client.Object = grpcRoute
+	if kind == "TLSRoute" {
+		route = &gatewayv1.TLSRoute{
+			ObjectMeta: grpcRoute.ObjectMeta,
+			Spec: gatewayv1.TLSRouteSpec{
+				CommonRouteSpec: grpcRoute.Spec.CommonRouteSpec,
+				Rules: []gatewayv1.TLSRouteRule{{
+					BackendRefs: []gatewayv1.BackendRef{grpcRoute.Spec.Rules[0].BackendRefs[0].BackendRef},
+				}},
+			},
+		}
+	}
+	logger := hivetest.Logger(t)
 	scheme := testhelpers.TestScheme(nil, helpers.RegisterGatewayAPITypesToScheme)
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithObjects(gateway, grpcRoute).
+		WithObjects(gateway, route).
+		WithIndex(&gatewayv1.TLSRoute{}, indexers.BackendServiceTLSRouteIndex, indexers.GenerateIndexerTLSRoutebyBackendService(logger, helpers.ResourceConfig{})).
 		WithIndex(&gatewayv1.HTTPRoute{}, indexers.BackendServiceHTTPRouteIndex, func(client.Object) []string { return nil }).
 		WithIndex(&gatewayv1.GRPCRoute{}, indexers.BackendServiceGRPCRouteIndex, func(rawObj client.Object) []string {
 			route := rawObj.(*gatewayv1.GRPCRoute)
@@ -88,7 +107,7 @@ func TestBackendTLSPolicyEnqueuesGRPCRouteGateway(t *testing.T) {
 	updateReconcileRequestsForBackendTLSPolicy(
 		t.Context(),
 		c,
-		hivetest.Logger(t),
+		logger,
 		map[string]struct{}{types.NamespacedName{Namespace: "default", Name: "gateway"}.String(): {}},
 		rrSet,
 		policy,
