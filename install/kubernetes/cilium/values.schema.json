@@ -2633,6 +2633,9 @@
             "enaExpressUDP": {
               "type": "boolean"
             },
+            "enaQueueCount": {
+              "type": "string"
+            },
             "excludeInterfaceTags": {
               "items": {
                 "required": []
@@ -3538,6 +3541,9 @@
           },
           "required": [],
           "type": "object"
+        },
+        "installCRDs": {
+          "type": "boolean"
         },
         "secretsNamespace": {
           "properties": {

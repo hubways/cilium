@@ -82,6 +82,11 @@ var (
 	validIfNameRegex = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 )
 
+var (
+	// matches the format used by the sr-iov device manager for vfs owned by it.
+	sriovCanonicalIfNameFormat = regexp.MustCompile(`^vf[0-9a-f]{4}[0-9a-f]{2}[0-1][0-9a-f][0-7]$`)
+)
+
 type DeviceManagerType int
 
 const (
@@ -184,7 +189,7 @@ type DeviceManager interface {
 	// before returning so the driver knows what devices are available.
 	// On any change to the device set, Run calls publish again with the full
 	// updated set.
-	Run(ctx context.Context, publish func([]Device)) error
+	Run(ctx context.Context, publish func([]Device), reclaim func()) error
 	RestoreDevice([]byte) (Device, error)
 }
 

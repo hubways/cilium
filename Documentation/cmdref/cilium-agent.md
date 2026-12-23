@@ -213,6 +213,7 @@ cilium-agent [flags]
       --eni-disable-prefix-delegation[=true|false]                           Whether ENI prefix delegation should be disabled on this node at the node level
       --eni-ena-express string                                               Whether ENIs attached to the instance use ENA Express (disabled, enabled if the instance type supports it, or inherit from the primary ENI) at the node level (default "disabled")
       --eni-ena-express-udp[=true|false]                                     Whether UDP traffic uses ENA Express on ENIs attached to the instance when eni-ena-express is enabled at the node level
+      --eni-ena-queue-count string                                           Number of ENA queues to request for each ENI attached to the node by Cilium: "default" to leave the number of queues to AWS, "auto" for as many as the interface can use, or a positive number of queues. ENA queues are a budget shared by all interfaces of an instance, so a high number of queues per ENI may reduce the number of ENIs, and therefore the number of pods, that fit on the node (default "default")
       --eni-exclude-interface-tags stringToString                            List of tags to use when excluding ENIs for Cilium IP allocation at the node level (default [])
       --eni-first-interface-index int                                        Index of the first ENI to use for IP allocation at the node level
       --eni-security-group-tags stringToString                               List of tags to use when evaluating what AWS security groups to use for the ENI at the node level (default [])
@@ -308,7 +309,7 @@ cilium-agent [flags]
       --ipam-default-ip-pool string                                          Name of the default IP Pool when using multi-pool (default "default")
       --ipam-max-allocate int                                                Maximum number of IPs that can be allocated at the node level
       --ipam-min-allocate int                                                Minimum number of IPs that must be allocated when the node is first bootstrapped at the node level
-      --ipam-multi-pool-pre-allocation map                                   Defines the minimum number of IPs a node should pre-allocate from each pool (default default=8)
+      --ipam-multi-pool-pre-allocation stringToString                        Defines the minimum number of IPs a node should pre-allocate from each pool. If unset, 8 IPs are pre-allocated from the pool set by --ipam-default-ip-pool (default [])
       --ipam-pre-allocate int                                                Number of IP addresses that must be available for allocation in the IPAMspec at the node level
       --ipam-static-ip-tags stringToString                                   List of tags to determine the pool of IPs from which to attribute a static IP to the node at the node level, this currently works with AWS and Azure (default [])
       --ipsec-key-file string                                                Path to IPsec key file

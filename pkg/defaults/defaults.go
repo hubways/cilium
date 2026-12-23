@@ -39,12 +39,6 @@ const (
 	// GopsPortKVStoreMesh is the default value for option.GopsPort in kvstoremesh
 	GopsPortKVStoreMesh = 9894
 
-	// IPv6ClusterAllocCIDR is the default value for option.IPv6ClusterAllocCIDR
-	IPv6ClusterAllocCIDR = IPv6ClusterAllocCIDRBase + "/64"
-
-	// IPv6ClusterAllocCIDRBase is the default base for IPv6ClusterAllocCIDR
-	IPv6ClusterAllocCIDRBase = "f00d::"
-
 	// RuntimePath is the default path to the runtime directory
 	RuntimePath = "/var/run/cilium"
 
@@ -348,6 +342,12 @@ const (
 	// ENIENAExpressUDP is the default value for
 	// CiliumNode.Spec.ENI.ENAExpressUDP if no value is set.
 	ENIENAExpressUDP = false
+
+	// ENIENAQueueCount is the default value for
+	// CiliumNode.Spec.ENI.ENAQueueCount if no value is set. It leaves the
+	// number of ENA queues of an ENI to AWS, and is written explicitly so that
+	// the value in effect can be read off the CiliumNode.
+	ENIENAQueueCount = "default"
 
 	// ENIGarbageCollectionTagManagedName is part of the ENIGarbageCollectionTags default tag set
 	ENIGarbageCollectionTagManagedName = "io.cilium/cilium-managed"

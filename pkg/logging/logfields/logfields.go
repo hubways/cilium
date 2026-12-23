@@ -727,8 +727,8 @@ const (
 	// BPFMapName is the name of a BPF map.
 	BPFMapName = "bpfMapName"
 
-	// BPFHeaderHash is the hash of the BPF header.
-	BPFHeaderfileHash = "bpfHeaderfileHash"
+	// EndpointConfigHash is the hash of an endpoint's runtime configuration.
+	EndpointConfigHash = "endpointConfigHash"
 
 	// BPFMapPath is the path of a BPF map in the filesystem.
 	BPFMapPath = "bpfMapPath"
@@ -1388,6 +1388,36 @@ const (
 
 	ENAExpress = "enaExpress"
 
+	// ENA queue fields describing the state of an instance. Fields describing
+	// a change carry a Before and an After variant, so that a log line about
+	// attaching an interface states both sides of the change it makes.
+
+	ENAQueueCountConfigured = "enaQueueCountConfigured"
+
+	ENAQueueCountRequested = "enaQueueCountRequested"
+
+	ENAQueueCountGranted = "enaQueueCountGranted"
+
+	ENAQueueBudget = "enaQueueBudget"
+
+	ENAQueueBudgetUsed = "enaQueueBudgetUsed"
+
+	ENAQueueBudgetUsedBefore = "enaQueueBudgetUsedBefore"
+
+	ENAQueueBudgetUsedAfter = "enaQueueBudgetUsedAfter"
+
+	ENAQueueBudgetRemaining = "enaQueueBudgetRemaining"
+
+	ENAQueueBudgetRemainingBefore = "enaQueueBudgetRemainingBefore"
+
+	ENAQueueBudgetRemainingAfter = "enaQueueBudgetRemainingAfter"
+
+	ENAQueueFundableInterfacesAfter = "enaQueueFundableInterfacesAfter"
+
+	NumInterfacesBefore = "numInterfacesBefore"
+
+	NumInterfacesAfter = "numInterfacesAfter"
+
 	AttachmentID = "attachmentID"
 
 	FirstInterfaceIndex = "firstInterfaceIndex"
@@ -1690,7 +1720,7 @@ const (
 
 	Released = "released"
 
-	BPFHeaderfileHashOld = "old-" + "bpfHeaderfileHash"
+	EndpointConfigHashOld = "old-" + EndpointConfigHash
 
 	DumpedPolicyMap = "dumpedPolicyMap"
 
