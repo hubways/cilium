@@ -3,12 +3,12 @@
 # Copyright Authors of Cilium
 # SPDX-License-Identifier: Apache-2.0
 
-ARG CILIUM_BUILDER_IMAGE=quay.io/cilium/cilium-builder:8f012c2fd9d8c047b0bb4ccb7c37e41eef9e0b4b@sha256:a2fa4b7aec5ad7ab13dd417cb1a7081505b81a62b14edc0ea69c8f0a7c68f990
-ARG CILIUM_RUNTIME_IMAGE=quay.io/cilium/cilium-runtime:4077b170a786d60bff21623144d8e25f8bdabe56@sha256:d31d3e34a4f488687541b5efc788e16aa28fb16c0e5a50b7a4bc1b830b1e0efd
+ARG CILIUM_BUILDER_IMAGE=quay.io/cilium/cilium-builder:ad7a62b9548de910a82e592602b00b37b3cad9e4@sha256:0170c78fc427cc7d4d576cd908ad3ad13e444068b63e7bbb0e5670c14fa0be31
+ARG CILIUM_RUNTIME_IMAGE=quay.io/cilium/cilium-runtime:2d2ae99ca2b01cd6798e80390e6fadfbe42cb366@sha256:f3e076500150016a2a38f7a17c8f79f874090aff12a3aa2527a130bd8a297407
 #
 # cilium-envoy from github.com/cilium/proxy
 #
-ARG CILIUM_ENVOY_IMAGE=quay.io/cilium/cilium-envoy:v1.40.2-1797390185-8846066ec1a2db8408032c06bd19be292ade49a7@sha256:dc5d9091e07e5fe639fd4bb5dc696034fd1f0c89c270233d0eda73ea7ba6ee3e
+ARG CILIUM_ENVOY_IMAGE=quay.io/cilium/cilium-envoy:v1.40.2-1798018733-84c9c99370ffc42776efb6ce16e5f19b5a95ec5c@sha256:e47400726b4dc3cd04b4b4eab9f9a09264a5c0f7ad3fb742f7cc1cedbbb4f7c1
 
 FROM ${CILIUM_ENVOY_IMAGE} AS cilium-envoy
 
@@ -87,7 +87,6 @@ RUN for f in $(find /tmp/debug -type f -name '*.debug') ; do readelf -S ${f} | g
     (echo Debug symbols are missing in ${f} - possibly due to incorrect build parameters && false); done
 
 COPY images/cilium/init-container.sh \
-     plugins/cilium-cni/cni-uninstall.sh \
        /tmp/install/${TARGETOS}/${TARGETARCH}
 
 #

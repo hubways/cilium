@@ -21,7 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	agentK8s "github.com/cilium/cilium/daemon/k8s"
-	"github.com/cilium/cilium/pkg/defaults"
 	iputil "github.com/cilium/cilium/pkg/ip"
 	"github.com/cilium/cilium/pkg/ipam/types"
 	ciliumv2 "github.com/cilium/cilium/pkg/k8s/apis/cilium.io/v2"
@@ -258,6 +257,14 @@ type PoolSpecAccessors struct {
 	ToResource func(*ciliumv2.CiliumNode, types.IPAMPoolSpec) bool
 }
 
+// NodeIPAMWatermarks contains the node-level IPAM allocation watermarks.
+type NodeIPAMWatermarks struct {
+	PreAllocate int
+}
+
+// NodeIPAMWatermarksAccessor reads the watermarks per pool for an IPAM mode.
+type NodeIPAMWatermarksAccessor func(*ciliumv2.CiliumNode) map[Pool]NodeIPAMWatermarks
+
 // OperatorStatusAccessors reads and writes the OperatorStatus in the CiliumNode.
 //
 // This is needed to reuse the same multi-pool manager for different implementations,
@@ -291,6 +298,9 @@ type MultiPoolManagerParams struct {
 	CiliumNodeUpdateRate time.Duration
 	PreallocMap          preAllocatePerPool
 
+	// NodeIPAMWatermarksAccessor reads node-level watermarks, if applicable.
+	NodeIPAMWatermarksAccessor NodeIPAMWatermarksAccessor
+
 	Node     agentK8s.LocalCiliumNodeResource
 	CNClient cilium_v2.CiliumNodeInterface
 	JobGroup job.Group
@@ -314,8 +324,9 @@ type MultiPoolManager struct {
 	ipv4Enabled bool
 	ipv6Enabled bool
 
-	preallocatedIPsPerPool preAllocatePerPool
-	pendingIPsPerPool      *pendingAllocationsPerPool
+	preallocatedIPsPerPool     preAllocatePerPool
+	pendingIPsPerPool          *pendingAllocationsPerPool
+	nodeIPAMWatermarksAccessor NodeIPAMWatermarksAccessor
 
 	poolsMutex      lock.Mutex
 	pools           map[Pool]*poolPair
@@ -372,7 +383,8 @@ func NewMultiPoolManager(p MultiPoolManagerParams) *MultiPoolManager {
 		skipMasqueradeForPool: func(Pool) (bool, error) {
 			return false, nil
 		},
-		prefixLengthForAddr: p.PrefixLengthForAddr,
+		prefixLengthForAddr:        p.PrefixLengthForAddr,
+		nodeIPAMWatermarksAccessor: p.NodeIPAMWatermarksAccessor,
 	}
 	if p.SkipMasqueradeForPool != nil {
 		mgr.skipMasqueradeForPool = p.SkipMasqueradeForPool
@@ -520,11 +532,11 @@ func (m *MultiPoolManager) ciliumNodeUpdated(newNode *ciliumv2.CiliumNode) {
 		}
 	}
 
-	// Sync pre-allocate value from the CiliumNode spec. For cloud IPAM modes,
-	// the agent writes it during node discovery and the operator may adjust
-	// it. For standard multi-pool mode this field is unset (0).
-	if newNode.Spec.IPAM.PreAllocate > 0 {
-		m.preallocatedIPsPerPool[Pool(defaults.IPAMDefaultIPPool)] = newNode.Spec.IPAM.PreAllocate
+	// Apply the watermarks for the pools returned by the accessor.
+	if m.nodeIPAMWatermarksAccessor != nil {
+		for pool, watermarks := range m.nodeIPAMWatermarksAccessor(newNode) {
+			m.preallocatedIPsPerPool[pool] = watermarks.PreAllocate
+		}
 	}
 
 	// node will only be nil the first time this callback is invoked
